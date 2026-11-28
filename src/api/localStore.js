@@ -2,17 +2,27 @@
 // (list / filter / get / create / bulkCreate / update / bulkUpdate / delete).
 
 const PREFIX = 'qbo-match:';
+// Used when the browser blocks storage (private windows, some file:// and embedded
+// contexts); data then lasts until the page is closed.
+const memory = new Map();
 
 function load(name) {
   try {
-    return JSON.parse(localStorage.getItem(PREFIX + name) || '[]');
+    const stored = localStorage.getItem(PREFIX + name);
+    if (stored != null) return JSON.parse(stored);
   } catch {
-    return [];
+    // fall through to memory
   }
+  return memory.get(name) ?? [];
 }
 
 function save(name, rows) {
-  localStorage.setItem(PREFIX + name, JSON.stringify(rows));
+  memory.set(name, rows);
+  try {
+    localStorage.setItem(PREFIX + name, JSON.stringify(rows));
+  } catch {
+    // storage unavailable or full; the in-memory copy still works for this session
+  }
 }
 
 function sortRows(rows, sort) {

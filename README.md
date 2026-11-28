@@ -35,6 +35,17 @@ npm run dev      # http://localhost:5173 — click "Load sample data" on the das
 npm test         # matching engine + CSV parsing tests
 ```
 
+### Single-file version (no install)
+
+`index.html` in the repo is the developer source and shows a blank page if opened
+directly. To get a file you can double-click or keep on your desktop:
+
+```bash
+npm run build:standalone   # → dist-standalone/QBO-Match.html
+```
+
+That file runs offline in local mode. Data stays in that browser on that device.
+
 ## Connecting to Base44
 
 1. Connect this GitHub repo to your Base44 app. Base44 picks up the `entities/*.json` schemas and the `functions/*.ts` backend functions.
