@@ -9,7 +9,7 @@
   @font-face { font-family: Fredoka; src: url("vendor/fredoka.woff2") format("woff2"); font-weight: 300 700; }
   :root {
     color-scheme: light;
-    --forest: #17684a;   /* same green as the logo tile, so the logo pages float on it */
+    --forest: #17684a;   /* same green as the logo tile, so the logo leaves float on it */
     --deep: #0d3f2d;
     --mint: #6fcfa5;
     --pale: #d9f3e6;
@@ -103,12 +103,15 @@
 <main>
   <header>
     <svg viewBox="0 0 64 64" aria-hidden="true">
-      <rect class="back" x="12" y="9" width="30" height="38" rx="4" fill="#6fcfa5"/>
+      <g class="back">
+        <path transform="translate(0 1) scale(.96)" d="M7 7C20 9 47 9 47 32C47 42 42 47 32 47C9 47 9 20 7 7z" fill="#6fcfa5"/>
+      </g>
       <g class="front">
-        <path d="M26 17h17l11 11v23a4 4 0 0 1-4 4H26a4 4 0 0 1-4-4V21a4 4 0 0 1 4-4z" fill="#fff"/>
-        <path d="M43 17v7a4 4 0 0 0 4 4h7z" fill="#a9dcc5"/>
-        <path d="M26 17h17l11 11v23a4 4 0 0 1-4 4H26a4 4 0 0 1-4-4V21a4 4 0 0 1 4-4z" fill="none" stroke="#17684a" stroke-width="3"/>
-        <path d="M38 32v16M30 40h16" stroke="#17684a" stroke-width="5" stroke-linecap="round"/>
+        <g transform="translate(63 13) scale(-.86 .86)">
+          <path d="M7 7C20 9 47 9 47 32C47 42 42 47 32 47C9 47 9 20 7 7z" fill="#fff" stroke="#17684a" stroke-width="7" paint-order="stroke"/>
+          <path d="M41 42C45 45 47 48 47 53" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round"/>
+        </g>
+        <path d="M36.5 33v15M29 40.5h15" stroke="#17684a" stroke-width="5" stroke-linecap="round"/>
       </g>
     </svg>
     <h1>Foliage</h1>

@@ -14,7 +14,7 @@ Open `index.html` in a browser. There is nothing to install or build. Keep `logo
 2. Drag the handles, or use the arrows, to set the order.
 3. Name the file and click **Combine and download**.
 
-Run `node build.mjs` to pack everything into one shareable file, `dist/PDF-Combiner.html`.
+Run `node build.mjs` to pack everything into one shareable file, `dist/Foliage.html`.
 
 ## Limits
 

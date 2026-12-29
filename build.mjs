@@ -20,4 +20,4 @@ html = swap(html, '<script src="vendor/pdf-lib.min.js"></script>',
   `<script>/* @cantoo/pdf-lib 2.11.1, MIT licence, https://github.com/cantoo-scribe/pdf-lib */\n${lib}</script>`);
 
 mkdirSync('dist', { recursive: true });
-writeFileSync('dist/PDF-Combiner.html', html);
+writeFileSync('dist/Foliage.html', html);
