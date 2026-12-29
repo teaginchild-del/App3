@@ -3,58 +3,122 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PDF Combiner</title>
+<title>Foliage</title>
 <link rel="icon" type="image/svg+xml" href="logo.svg">
 <style>
+  @font-face { font-family: Fredoka; src: url("vendor/fredoka.woff2") format("woff2"); font-weight: 300 700; }
   :root {
-    color-scheme: light dark;
-    --bg: light-dark(#f3f5f4, #151917);
-    --card: light-dark(#fff, #1f2522);
-    --text: light-dark(#1b2420, #e8eeeb);
-    --muted: light-dark(#5a6861, #9dada5);
-    --line: light-dark(#d5ddd9, #37413c);
-    --accent: light-dark(#17684a, #6fcfa5);
-    --on-accent: light-dark(#fff, #0d2018);
-    --error: light-dark(#b3261e, #ffb4ab);
+    color-scheme: light;
+    --forest: #17684a;   /* same green as the logo tile, so the logo pages float on it */
+    --deep: #0d3f2d;
+    --mint: #6fcfa5;
+    --pale: #d9f3e6;
+    --marigold: #ffc845;
+    --spring: cubic-bezier(.3, 1.5, .5, 1);
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
-  main { max-width: 640px; margin: 0 auto; padding: 40px 16px; }
-  h1 { display: flex; align-items: center; gap: 12px; margin: 0; font-size: 28px; line-height: 1.2; }
-  p { margin: 8px 0 24px; color: var(--muted); }
+  body { margin: 0; min-height: 100vh; background: var(--forest); color: #fff; font: 17px/1.45 Fredoka, system-ui, sans-serif; overflow-x: hidden; }
+  main { position: relative; max-width: 680px; margin: 0 auto; padding: 40px 16px 72px; }
   button, input { font: inherit; color: inherit; }
-  button { cursor: pointer; border: 1px solid var(--line); border-radius: 8px; background: var(--card); padding: 8px 14px; }
+  button { cursor: pointer; border: 0; border-radius: 99px; padding: 8px 16px; background: var(--deep); transition: transform .25s var(--spring), background .2s; }
+  button:hover:enabled { transform: translateY(-2px); }
+  button:active:enabled { transform: scale(.94); }
   button:disabled { opacity: .4; cursor: default; }
-  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  #drop { display: block; width: 100%; padding: 32px 16px; border: 2px dashed var(--line); border-radius: 12px; }
-  #drop.over { border-color: var(--accent); }
-  #drop strong { display: block; color: var(--accent); }
-  .bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 24px 0 8px; }
+  :focus-visible { outline: 3px solid var(--marigold); outline-offset: 3px; }
+
+  /* Drifting background */
+  #drift { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+  #drift i { position: absolute; top: -140px; left: var(--x); animation: fall var(--t) linear var(--d) infinite; }
+  #drift i::before { content: ""; display: block; width: var(--s); height: calc(var(--s) * 1.28); border-radius: 12%; background: var(--c); animation: sway calc(var(--t) / 4) ease-in-out var(--d) infinite alternate; }
+  #drift i.leaf::before { height: var(--s); border-radius: 0 100% 0 100%; }
+  @keyframes fall { to { transform: translateY(calc(100vh + 280px)); } }
+  @keyframes sway { from { transform: translateX(-45px) rotate(-35deg); } to { transform: translateX(45px) rotate(40deg); } }
+
+  /* Header */
+  header { display: flex; align-items: center; gap: 4px; margin-left: -12px; }
+  header svg { flex: none; width: 104px; height: 104px; overflow: visible; }
+  .back, .front { transform-box: fill-box; transform-origin: 50% 100%; }
+  .back { animation: rock-back 3.2s ease-in-out infinite alternate; }
+  .front { animation: rock-front 3.2s ease-in-out infinite alternate; }
+  @keyframes rock-back { to { transform: translate(-3px, -1px) rotate(-9deg); } }
+  @keyframes rock-front { to { transform: translate(1px, 1px) rotate(5deg); } }
+  h1 { margin: 0; font-size: clamp(44px, 13vw, 76px); font-weight: 600; line-height: 1; letter-spacing: -.02em; }
+  .intro { margin: 4px 0 28px; text-wrap: balance; font-size: 19px; color: var(--pale); }
+
+  /* Drop area */
+  #drop { display: flex; align-items: center; justify-content: center; gap: 36px; width: 100%; padding: 32px 20px; border-radius: 28px; background: var(--mint); color: var(--deep); text-align: left; }
+  #drop:hover:enabled, #drop.over { background: #86dcb7; }
+  #drop:disabled { opacity: 1; }
+  #drop.over { transform: scale(1.02); }
+  #drop strong { display: block; font-size: 28px; font-weight: 600; line-height: 1.2; }
+  .fan { position: relative; flex: none; width: 64px; height: 82px; }
+  .fan i { position: absolute; inset: 0; border-radius: 9px; background: #fff; transform-origin: 50% 110%; transition: transform .45s var(--spring); }
+  .fan i:nth-child(1) { background: #ff8a5c; transform: rotate(-13deg); }
+  .fan i:nth-child(2) { background: var(--marigold); transform: rotate(0deg); }
+  .fan i:nth-child(3) { transform: rotate(13deg); }
+  #drop:hover .fan i:nth-child(1), #drop.over .fan i:nth-child(1) { transform: rotate(-28deg) translateY(-5px); }
+  #drop:hover .fan i:nth-child(2), #drop.over .fan i:nth-child(2) { transform: translateY(-9px); }
+  #drop:hover .fan i:nth-child(3), #drop.over .fan i:nth-child(3) { transform: rotate(28deg) translateY(-5px); }
+
+  /* File list */
+  .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 28px 0 12px; }
   .bar div { display: flex; gap: 8px; }
-  ol { list-style: none; margin: 0; padding: 0; }
-  li { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
-  li.dragging { border-color: var(--accent); box-shadow: 0 4px 14px #0003; }
-  .handle { padding: 8px; cursor: grab; touch-action: none; user-select: none; color: var(--muted); }
-  .num { min-width: 1.5em; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+  #summary { font-size: 20px; font-weight: 500; }
+  ol { position: relative; list-style: none; margin: 0; padding: 0; }
+  li { position: relative; display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding: 10px 12px 10px 6px; background: #fff; color: var(--deep); border-radius: 16px; }
+  li.dragging { z-index: 2; box-shadow: 0 14px 30px #0006; }
+  .handle { padding: 10px 6px 10px 10px; cursor: grab; touch-action: none; user-select: none; color: #56756a; }
+  li.dragging .handle { cursor: grabbing; }
+  .num { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 4px 60% 4px 60%; background: var(--leaf); font-weight: 600; font-variant-numeric: tabular-nums; }
   .file { flex: 1; min-width: 0; }
-  .name { overflow-wrap: anywhere; line-height: 1.3; }
-  .pages { font-size: 14px; color: var(--muted); }
-  li button { flex: none; width: 36px; height: 36px; padding: 0; }
-  form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-top: 24px; }
-  label { flex: 1 1 240px; font-size: 14px; color: var(--muted); }
-  input[type=text] { display: block; width: 100%; padding: 8px 12px; font-size: 16px; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
-  .primary { padding: 9px 20px; background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
-  #status { min-height: 1.5em; margin-top: 16px; white-space: pre-line; overflow-wrap: anywhere; }
-  #status.error { color: var(--error); }
+  .name { overflow-wrap: anywhere; line-height: 1.25; font-weight: 500; }
+  .pages { font-size: 15px; color: #47695c; }
+  li button { flex: none; width: 36px; height: 36px; padding: 0; background: var(--pale); }
+  li button:hover:enabled { background: var(--mint); }
+
+  /* Save */
+  form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-top: 28px; }
+  label { flex: 1 1 240px; color: var(--pale); }
+  input[type=text] { display: block; width: 100%; height: 52px; margin-top: 4px; padding: 0 18px; color: var(--deep); background: #fff; border: 0; border-radius: 16px; }
+  .primary { flex: 1 0 auto; height: 52px; padding: 0 28px; background: var(--marigold); color: var(--deep); font-size: 19px; font-weight: 600; }
+  .primary:hover:enabled { background: #ffd977; }
+  #status { margin-top: 20px; white-space: pre-line; overflow-wrap: anywhere; font-size: 19px; }
+  #status.error { padding: 14px 18px; border-radius: 16px; background: #ffe1d5; color: #7a2409; font-size: 17px; }
+  #motion { display: block; margin: 32px 0 0 auto; font-size: 15px; }
+  .burst { position: fixed; z-index: 3; width: 18px; height: 18px; border-radius: 0 100% 0 100%; pointer-events: none; }
+
+  @media (max-width: 480px) {
+    header svg { width: 76px; height: 76px; }
+    #drop { gap: 28px; }
+    #drop strong { font-size: 23px; }
+    li { gap: 6px; padding-right: 8px; }
+    li button { width: 32px; }
+  }
+  .still *, .still *::before { animation-play-state: paused !important; transition: none !important; }
 </style>
 </head>
 <body>
+<div id="drift" aria-hidden="true"></div>
 <main>
-  <h1><img src="logo.svg" alt="" width="44" height="44">PDF Combiner</h1>
-  <p>Add PDFs, put them in order, and save them as one file. Your files stay on this device.</p>
+  <header>
+    <svg viewBox="0 0 64 64" aria-hidden="true">
+      <rect class="back" x="12" y="9" width="30" height="38" rx="4" fill="#6fcfa5"/>
+      <g class="front">
+        <path d="M26 17h17l11 11v23a4 4 0 0 1-4 4H26a4 4 0 0 1-4-4V21a4 4 0 0 1 4-4z" fill="#fff"/>
+        <path d="M43 17v7a4 4 0 0 0 4 4h7z" fill="#a9dcc5"/>
+        <path d="M26 17h17l11 11v23a4 4 0 0 1-4 4H26a4 4 0 0 1-4-4V21a4 4 0 0 1 4-4z" fill="none" stroke="#17684a" stroke-width="3"/>
+        <path d="M38 32v16M30 40h16" stroke="#17684a" stroke-width="5" stroke-linecap="round"/>
+      </g>
+    </svg>
+    <h1>Foliage</h1>
+  </header>
+  <p class="intro">Put your PDFs in any order and turn them into one. Your files stay on this device.</p>
 
-  <button id="drop" type="button"><strong>Choose PDFs</strong>or drop them here</button>
+  <button id="drop" type="button">
+    <span class="fan" aria-hidden="true"><i></i><i></i><i></i></span>
+    <span><strong>Choose PDFs</strong>or drop them here</span>
+  </button>
   <input id="picker" type="file" accept="application/pdf,.pdf" multiple hidden>
 
   <section id="work" hidden>
@@ -72,6 +136,7 @@
     </form>
   </section>
   <div id="status" role="status"></div>
+  <button id="motion" type="button">Pause motion</button>
 </main>
 
 <script src="vendor/pdf-lib.min.js"></script>
@@ -80,9 +145,80 @@ const { PDFDocument } = PDFLib;
 const $ = id => document.getElementById(id);
 const list = $('list');
 
-let items = [];   // { id, name, doc, pages } in output order
+let items = [];   // { id, name, doc, pages, leaf } in output order
 let nextId = 1;
 let busy = false;
+
+const LEAVES = ['#ffc845', '#ff9b73', '#6fcfa5', '#ffb3c7', '#9ad7f5'];
+const SPRING = 'cubic-bezier(.3, 1.4, .5, 1)';
+let still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// Resolves when the animation ends, or at once when motion is off.
+function animate(el, frames, options) {
+  if (still) return Promise.resolve();
+  return el.animate(frames, options).finished.catch(() => {});
+}
+
+const rowTops = () => new Map([...list.children].map(row => [row.dataset.id, row.offsetTop]));
+
+// Slide rows from where they were to where they are now; new rows drop in.
+function settle(before, skip) {
+  let added = 0;
+  for (const row of list.children) {
+    if (row === skip) continue;
+    const old = before.get(row.dataset.id);
+    if (old === undefined) {
+      animate(row, [{ transform: 'translateY(-50px) rotate(-5deg)', opacity: 0 }, { transform: 'none', opacity: 1 }],
+        { duration: 500, delay: Math.min(added++, 10) * 60, easing: SPRING, fill: 'backwards' });
+    } else if (old !== row.offsetTop) {
+      animate(row, [{ transform: `translateY(${old - row.offsetTop}px)` }, { transform: 'none' }], { duration: 320, easing: SPRING });
+    }
+  }
+}
+
+// Shuffle the rows into one pile. The returned function deals them back out.
+async function gather() {
+  if (still) return () => {};
+  const middle = list.offsetHeight / 2;
+  const piles = [...list.children].map((row, i) => row.animate(
+    [{ transform: 'none' }, { transform: `translateY(${middle - row.offsetTop - row.offsetHeight / 2}px) rotate(${(i % 5 - 2) * 2}deg) scale(.9)` }],
+    { duration: 480, easing: 'cubic-bezier(.6, 0, .3, 1)', fill: 'forwards' }));
+  await Promise.all(piles.map(p => p.finished));
+  return () => piles.forEach(p => { p.onfinish = () => p.cancel(); p.reverse(); });
+}
+
+function burst(from) {
+  if (still) return;
+  const box = from.getBoundingClientRect();
+  for (let i = 0; i < 28; i++) {
+    const leaf = document.createElement('i');
+    leaf.className = 'burst';
+    leaf.style.cssText = `left:${box.left + box.width * Math.random()}px;top:${box.top}px;background:${LEAVES[i % LEAVES.length]}`;
+    document.body.append(leaf);
+    const x = (Math.random() - .5) * 360, y = -120 - Math.random() * 220, turn = (Math.random() - .5) * 900;
+    animate(leaf, [
+      { transform: 'none', opacity: 1, easing: 'cubic-bezier(.1, .7, .4, 1)' },
+      { transform: `translate(${x}px, ${y}px) rotate(${turn}deg)`, opacity: 1, offset: .4, easing: 'ease-in' },
+      { transform: `translate(${x * 1.4}px, ${y + 420}px) rotate(${turn * 2}deg)`, opacity: 0 },
+    ], { duration: 1500 + Math.random() * 700 }).then(() => leaf.remove());
+  }
+}
+
+function setStill(value) {
+  still = value;
+  document.body.classList.toggle('still', still);
+  $('motion').textContent = still ? 'Play motion' : 'Pause motion';
+}
+$('motion').onclick = () => setStill(!still);
+setStill(still);
+
+for (let i = 0; i < 18; i++) {
+  const el = document.createElement('i');
+  const time = 18 + Math.random() * 16;
+  if (i % 3 === 0) el.className = 'leaf';
+  el.style.cssText = `--x:${(i * 37 % 100)}%;--s:${36 + i * 23 % 60}px;--t:${time}s;--d:${-Math.random() * time}s;--c:${i % 2 ? '#207957' : '#125940'}`;
+  $('drift').append(el);
+}
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -94,7 +230,15 @@ function setStatus(text, isError = false) {
 function setBusy(value) {
   busy = value;
   document.querySelectorAll('button').forEach(b => { b.disabled = value; });
-  if (!value) render();
+  if (!value) updateButtons();
+}
+
+function updateButtons() {
+  $('sort').disabled = items.length < 2;
+  [...list.children].forEach((row, i) => {
+    row.querySelector('[data-act=up]').disabled = i === 0;
+    row.querySelector('[data-act=down]').disabled = i === items.length - 1;
+  });
 }
 
 // An empty password opens PDFs that only restrict printing or editing.
@@ -116,7 +260,8 @@ async function readPdf(file) {
   }
   const pages = doc.getPageCount();
   if (!pages) throw new Error('no pages');
-  return { id: nextId++, name: file.name, doc, pages };
+  const id = nextId++;
+  return { id, name: file.name, doc, pages, leaf: LEAVES[id % LEAVES.length] };
 }
 
 async function addFiles(files) {
@@ -134,19 +279,21 @@ async function addFiles(files) {
         : `${file.name} couldn't be read as a PDF, so it wasn't added.`);
     }
   }
+  render();
   setBusy(false);
   setStatus(errors.join('\n'), errors.length > 0);
 }
 
 function render() {
+  const before = rowTops();
   $('work').hidden = !items.length;
   $('summary').textContent =
     `${plural(items.length, 'file')}, ${plural(items.reduce((n, i) => n + i.pages, 0), 'page')}`;
-  $('sort').disabled = items.length < 2;
 
   list.replaceChildren(...items.map((item, index) => {
     const li = document.createElement('li');
     li.dataset.id = item.id;
+    li.style.setProperty('--leaf', item.leaf);
     li.innerHTML = `
       <span class="handle" aria-hidden="true" title="Drag to reorder">⠿</span>
       <span class="num">${index + 1}</span>
@@ -156,13 +303,13 @@ function render() {
       <button type="button" data-act="remove">✕</button>`;
     li.querySelector('.name').textContent = item.name;
     const [up, down, remove] = li.querySelectorAll('button');
-    up.disabled = index === 0;
-    down.disabled = index === items.length - 1;
     up.ariaLabel = `Move ${item.name} up`;
     down.ariaLabel = `Move ${item.name} down`;
     remove.ariaLabel = `Remove ${item.name}`;
     return li;
   }));
+  updateButtons();
+  settle(before);
 }
 
 list.addEventListener('click', e => {
@@ -185,17 +332,22 @@ list.addEventListener('pointerdown', e => {
   if (busy || e.button !== 0 || !e.target.closest('.handle')) return;
   e.preventDefault();
   const li = e.target.closest('li');
+  const grab = e.clientY - li.getBoundingClientRect().top;
   li.classList.add('dragging');
 
   const move = ev => {
     if (ev.pointerId !== e.pointerId) return;
     if (ev.clientY < 60) scrollBy(0, -12);
     else if (ev.clientY > innerHeight - 60) scrollBy(0, 12);
-    const after = [...list.children].find(row => {
-      const box = row.getBoundingClientRect();
-      return row !== li && ev.clientY < box.top + box.height / 2;
-    }) ?? null;
-    if (after !== li.nextElementSibling) list.insertBefore(li, after);
+    // offsetTop ignores transforms, so rows still sliding don't confuse the drop position.
+    const y = ev.clientY - list.getBoundingClientRect().top;
+    const after = [...list.children].find(row => row !== li && y < row.offsetTop + row.offsetHeight / 2) ?? null;
+    if (after !== li.nextElementSibling) {
+      const before = rowTops();
+      list.insertBefore(li, after);
+      settle(before, li);
+    }
+    li.style.transform = `translateY(${y - grab - li.offsetTop}px) rotate(-1.5deg)`;
   };
   const end = ev => {
     if (ev.pointerId !== e.pointerId) return;
@@ -241,6 +393,7 @@ $('form').onsubmit = async e => {
   setStatus('Combining…');
   await new Promise(r => setTimeout(r, 20)); // let the status paint first
   let current;
+  const dealBack = await gather();
   try {
     const out = await PDFDocument.create();
     for (current of items) {
@@ -258,12 +411,14 @@ $('form').onsubmit = async e => {
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 60000);
     setStatus(`Saved ${name} (${plural(out.getPageCount(), 'page')}).`);
+    burst($('combine'));
   } catch (err) {
     console.error(err);
     setStatus(current
       ? `${current.name} couldn't be combined. Remove it and try again.`
       : "The combined file couldn't be saved. Try fewer or smaller files.", true);
   }
+  dealBack();
   setBusy(false);
 };
 </script>
