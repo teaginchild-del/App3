@@ -4,7 +4,9 @@ Combine PDF files in any order. Everything runs in the browser; files are never 
 
 ## Use it
 
-Open `index.html` in a browser. There is nothing to install or build. Keep the `vendor` folder next to it.
+Open `index.html` in a browser. There is nothing to install or build. Keep `logo.svg` and the `vendor` folder next to it.
+
+`logo.ico` is for Windows desktop shortcuts.
 
 1. Choose or drop in PDFs.
 2. Drag the handles, or use the arrows, to set the order.

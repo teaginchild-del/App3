@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PDF Combiner</title>
+<link rel="icon" type="image/svg+xml" href="logo.svg">
 <style>
   :root {
     color-scheme: light dark;
@@ -20,7 +21,7 @@
   [hidden] { display: none !important; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
   main { max-width: 640px; margin: 0 auto; padding: 40px 16px; }
-  h1 { margin: 0; font-size: 28px; line-height: 1.2; }
+  h1 { display: flex; align-items: center; gap: 12px; margin: 0; font-size: 28px; line-height: 1.2; }
   p { margin: 8px 0 24px; color: var(--muted); }
   button, input { font: inherit; color: inherit; }
   button { cursor: pointer; border: 1px solid var(--line); border-radius: 8px; background: var(--card); padding: 8px 14px; }
@@ -50,7 +51,7 @@
 </head>
 <body>
 <main>
-  <h1>PDF Combiner</h1>
+  <h1><img src="logo.svg" alt="" width="44" height="44">PDF Combiner</h1>
   <p>Add PDFs, put them in order, and save them as one file. Your files stay on this device.</p>
 
   <button id="drop" type="button"><strong>Choose PDFs</strong>or drop them here</button>
