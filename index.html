@@ -29,10 +29,10 @@
 
   /* Drifting background */
   #drift { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
-  #drift i { position: absolute; top: -140px; left: var(--x); animation: fall var(--t) linear var(--d) infinite; }
-  #drift i::before { content: ""; display: block; width: var(--s); height: calc(var(--s) * 1.28); border-radius: 12%; background: var(--c); animation: sway calc(var(--t) / 4) ease-in-out var(--d) infinite alternate; }
-  #drift i.leaf::before { height: var(--s); border-radius: 0 100% 0 100%; }
-  @keyframes fall { to { transform: translateY(calc(100vh + 280px)); } }
+  #drift i { position: absolute; top: -180px; left: var(--x); animation: fall var(--t) linear var(--d) infinite; }
+  #drift b { display: block; pointer-events: auto; width: var(--s); height: calc(var(--s) * 1.28); border-radius: 12%; background: var(--c); animation: sway calc(var(--t) / 4) ease-in-out var(--d) infinite alternate; }
+  #drift .leaf b { height: var(--s); border-radius: 0 100% 0 100%; }
+  @keyframes fall { to { transform: translateY(calc(100vh + 360px)); } }
   @keyframes sway { from { transform: translateX(-45px) rotate(-35deg); } to { transform: translateX(45px) rotate(40deg); } }
 
   /* Header */
@@ -86,6 +86,8 @@
   #status { margin-top: 20px; white-space: pre-line; overflow-wrap: anywhere; font-size: 19px; }
   #status.error { padding: 14px 18px; border-radius: 16px; background: #ffe1d5; color: #7a2409; font-size: 17px; }
   #motion { display: block; margin: 32px 0 0 auto; font-size: 15px; }
+  .shards { position: fixed; z-index: -1; pointer-events: none; }
+  .shards i { position: absolute; inset: 0; border-radius: inherit; }
   .burst { position: fixed; z-index: 3; width: 18px; height: 18px; border-radius: 0 100% 0 100%; pointer-events: none; }
 
   @media (max-width: 480px) {
@@ -215,13 +217,71 @@ function setStill(value) {
 $('motion').onclick = () => setStill(!still);
 setStill(still);
 
-for (let i = 0; i < 18; i++) {
+// Add one falling page or leaf. A negative delay starts it partway down.
+function addDrifter(i, delay) {
   const el = document.createElement('i');
   const time = 18 + Math.random() * 16;
   if (i % 3 === 0) el.className = 'leaf';
-  el.style.cssText = `--x:${(i * 37 % 100)}%;--s:${36 + i * 23 % 60}px;--t:${time}s;--d:${-Math.random() * time}s;--c:${i % 2 ? '#207957' : '#125940'}`;
+  el.style.cssText = `--x:${Math.random() * 98}%;--s:${36 + i * 23 % 60}px;--t:${time}s;--d:${delay ?? -Math.random() * time}s;--c:${i % 2 ? '#207957' : '#125940'}`;
+  el.dataset.i = i;
+  el.append(document.createElement('b'));
   $('drift').append(el);
 }
+for (let i = 0; i < 18; i++) addDrifter(i);
+
+// Drifters sit behind the page, so look through whatever is on top of them.
+function drifterAt(e) {
+  if (!(e.target instanceof Element) || e.target.closest('button, input, label, li')) return null;
+  return document.elementsFromPoint(e.clientX, e.clientY).find(el => el.matches('#drift b'));
+}
+
+// Swap the shape for wedges cut around its middle, then throw them outward.
+function shatter(shape) {
+  const box = shape.getBoundingClientRect();
+  const { a, b } = new DOMMatrix(getComputedStyle(shape).transform);
+  const w = shape.offsetWidth, h = shape.offsetHeight;
+  const shards = document.createElement('div');
+  shards.className = 'shards';
+  shards.style.cssText = `left:${box.left + (box.width - w) / 2}px;top:${box.top + (box.height - h) / 2}px;width:${w}px;height:${h}px;` +
+    `border-radius:${getComputedStyle(shape).borderRadius}`;
+  const tilt = Math.atan2(b, a);
+  const color = LEAVES[Math.floor(Math.random() * LEAVES.length)];
+  const count = 9;
+  const cuts = Array.from({ length: count }, (_, i) => (i + Math.random() * .6) / count * Math.PI * 2);
+  const flights = cuts.map((from, i) => {
+    const to = i + 1 < count ? cuts[i + 1] : cuts[0] + Math.PI * 2;
+    const point = angle => `${50 + Math.cos(angle) * 110}% ${50 + Math.sin(angle) * 110}%`;
+    const shard = document.createElement('i');
+    shard.style.background = color;
+    shard.style.clipPath = `polygon(50% 50%, ${point(from)}, ${point((from + to) / 2)}, ${point(to)})`;
+    shards.append(shard);
+    const out = (from + to) / 2 + tilt, far = 50 + Math.random() * 70, turn = (Math.random() - .5) * 400;
+    const x = Math.cos(out) * far, y = Math.sin(out) * far;
+    const at = (dx, dy, spin) => `translate(${dx}px, ${dy}px) rotate(calc(${tilt}rad + ${spin}deg))`;
+    return [shard, [
+      { transform: at(0, 0, 0), opacity: 1, easing: 'cubic-bezier(.1, .7, .4, 1)' },
+      { transform: at(x, y, turn), opacity: 1, offset: .45, easing: 'ease-in' },
+      { transform: at(x * 1.3, y + 130, turn * 1.6), opacity: 0 },
+    ]];
+  });
+  document.body.append(shards);
+  Promise.all(flights.map(([shard, frames]) => animate(shard, frames, { duration: 900, fill: 'forwards' })))
+    .then(() => shards.remove());
+
+  const { i } = shape.parentElement.dataset;
+  shape.parentElement.remove();
+  addDrifter(+i, 1 + Math.random() * 4); // a new one falls in from the top
+}
+
+addEventListener('pointerdown', e => {
+  const shape = e.button === 0 && drifterAt(e);
+  if (!shape) return;
+  e.preventDefault();
+  shatter(shape);
+});
+addEventListener('pointermove', e => {
+  if (e.pointerType === 'mouse') document.body.style.cursor = drifterAt(e) ? 'pointer' : '';
+});
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
