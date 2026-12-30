@@ -1,14 +1,15 @@
 // Presses the buttons inside the running Foliage.exe through its debugging port.
 const wait = ms => new Promise(r => setTimeout(r, ms));
-let target;
+let target, last;
 for (let i = 0; i < 60 && !target; i++) {
   try {
     const pages = await (await fetch('http://127.0.0.1:9333/json')).json();
+    last = JSON.stringify(pages);
     target = pages.find(p => p.type === 'page' && p.url.includes('Foliage.html'));
-  } catch {}
+  } catch (e) { last = String(e.cause ?? e); }
   if (!target) await wait(500);
 }
-if (!target) throw new Error('the page never loaded');
+if (!target) throw new Error('could not connect to the page: ' + last);
 const socket = new WebSocket(target.webSocketDebuggerUrl);
 await new Promise((ok, no) => { socket.onopen = ok; socket.onerror = no; });
 

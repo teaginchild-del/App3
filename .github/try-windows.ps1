@@ -25,16 +25,28 @@ $icons = 'Desktop', 'Programs' | ForEach-Object { [Environment]::GetFolderPath($
 $saved = "$env:USERPROFILE\Downloads\from-exe.pdf"
 
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9333' # lets the test press buttons
+# The same setting as a machine policy, in case the variable is ignored for programs run as administrator.
+$policy = 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+New-Item $policy -Force | Out-Null
+Set-ItemProperty $policy 'Foliage.exe' '--remote-debugging-port=9333'
 Start-Process "$PWD\dist\Foliage.exe"
 Wait-For 'its own window is open' { Has-Window }
 Wait-For 'icons added' { (Test-Path $icons[0]) -and (Test-Path $icons[1]) }
 $sh = New-Object -ComObject WScript.Shell
 foreach ($i in $icons) { Check "icon opens the installed copy: $i" ($sh.CreateShortcut($i).TargetPath -eq $installed) }
 node .github/try-page.mjs
-if ($LASTEXITCODE) { Shot 'failed'; throw 'FAILED: combining files' }
-Wait-For 'combined PDF is in Downloads' { Test-Path $saved }
-Copy-Item $saved test-output
-Shot 'combined'
+$combined = $LASTEXITCODE -eq 0
+if ($combined) {
+  Wait-For 'combined PDF is in Downloads' { Test-Path $saved }
+  Copy-Item $saved test-output
+  Shot 'combined'
+} else { # say why, finish the other checks, then fail at the end
+  Shot 'failed'
+  "administrator: $(([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators'))"
+  Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object CommandLine -notmatch '--type=' | ForEach-Object { "engine: $($_.CommandLine)" }
+  Get-NetTCPConnection -LocalPort 9333 -ErrorAction Ignore | Out-String
+}
+Remove-Item $policy -Recurse
 Close-App
 
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = ''
@@ -50,3 +62,4 @@ $want = (Get-FileHash newer.exe).Hash
 Wait-For 'a newer download updates the installed copy' { (Test-Path $installed) -and (Get-FileHash $installed).Hash -eq $want }
 Get-Process newer | Stop-Process
 Close-App
+if (-not $combined) { throw 'FAILED: combining files' }
