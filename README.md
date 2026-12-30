@@ -6,15 +6,24 @@ Combine PDFs and images into one PDF, in any order. Everything runs in the brows
 
 ## Use it
 
-Open `index.html` in a browser. There is nothing to install or build. Keep `logo.svg` and the `vendor` folder next to it.
-
-`logo.ico` is for Windows desktop shortcuts.
+- **Windows program:** open `Foliage.exe`. The first time, it copies itself to
+  `%LOCALAPPDATA%\Programs\Foliage` and adds desktop and Start menu icons. Opening a newer
+  `Foliage.exe` updates that copy. It isn't code-signed, so Windows may show "Windows protected
+  your PC"; choose **More info → Run anyway**.
+- **Any computer:** open `Foliage.html` in a browser.
 
 1. Choose or drop in PDFs and images (JPG, PNG, TIFF, WebP, GIF, BMP).
 2. Drag the handles, or use the arrows, to set the order.
 3. Name the file and click **Combine and download**.
 
-Run `node build.mjs` to pack everything into one shareable file, `dist/Foliage.html`.
+## Developing
+
+Open `index.html` in a browser to try changes. `./build.sh` (needs Node and Go) makes `dist/Foliage.html`
+and `dist/Foliage.exe`. The program in `desktop/` shows that same page in a window, using the WebView2
+engine that comes with Windows. Each push builds both and tries the program on Windows.
+
+After changing the icon, copy `logo.ico` to `desktop/winres/icon.ico` and run
+`go run github.com/tc-hib/go-winres@latest make --arch amd64` in `desktop/`.
 
 ## Limits
 

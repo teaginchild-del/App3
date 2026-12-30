@@ -1,0 +1,27 @@
+name: Build
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: desktop/go.mod, cache-dependency-path: desktop/go.sum }
+      - run: ./build.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: Foliage, path: dist }
+  try-it:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: Foliage, path: dist }
+      - shell: pwsh
+        run: ./.github/try-windows.ps1
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: windows-test, path: 'test-output/*', if-no-files-found: ignore }
