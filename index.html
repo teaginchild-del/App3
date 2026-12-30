@@ -157,7 +157,8 @@ let busy = false;
 
 const LEAVES = ['#ffc845', '#ff9b73', '#6fcfa5', '#ffb3c7', '#9ad7f5'];
 const SPRING = 'cubic-bezier(.3, 1.4, .5, 1)';
-let still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let still = false; // moving unless someone paused it last time
+try { still = localStorage.getItem('motion') === 'paused'; } catch {}
 
 // Resolves when the animation ends, or at once when motion is off.
 function animate(el, frames, options) {
@@ -215,7 +216,10 @@ function setStill(value) {
   document.body.classList.toggle('still', still);
   $('motion').textContent = still ? 'Play motion' : 'Pause motion';
 }
-$('motion').onclick = () => setStill(!still);
+$('motion').onclick = () => {
+  setStill(!still);
+  try { localStorage.setItem('motion', still ? 'paused' : 'playing'); } catch {}
+};
 setStill(still);
 
 // Add one falling page or leaf. A negative delay starts it partway down.

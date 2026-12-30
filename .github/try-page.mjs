@@ -26,11 +26,11 @@ const result = await new Promise(done => {
     $('outname').value = 'from-exe';
     $('combine').click();
     while (!$('status').textContent.startsWith('Saved')) await new Promise(r => setTimeout(r, 100));
-    return summary + ' | ' + $('status').textContent;
+    return summary + ' | ' + $('status').textContent + ' | ' + $('motion').textContent;
   })()` } }));
   setTimeout(() => done({ error: 'timed out' }), 30000);
 });
 console.log(JSON.stringify(result.result?.result?.value ?? result));
-if (result.result?.result?.value !== '2 files, 3 pages | Saved from-exe.pdf (3 pages).') process.exit(1);
+if (result.result?.result?.value !== '2 files, 3 pages | Saved from-exe.pdf (3 pages). | Pause motion') process.exit(1);
 await wait(2000);
 process.exit(0);
