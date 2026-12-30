@@ -19,7 +19,10 @@ foreach ($round in 1..12) {
   if ($round % 2) { Start-Sleep 2 } # half the rounds start the update right away, half once the app has settled
   Add-Content newer.exe 'x' -NoNewline
   $want = (Get-FileHash newer.exe).Hash
+  # Two rounds hold the installed file for 3 seconds, the way a virus scan can.
+  $held = if ($round -in 3, 4) { [IO.File]::Open($installed, 'Open', 'Read', 'Read') }
   $p = Start-Process "$PWD\newer.exe" -PassThru -RedirectStandardError "err$round.txt"
+  if ($held) { Start-Sleep 3; $held.Dispose() }
   $ok = Until 12 { (Test-Path $installed) -and (Get-FileHash $installed -ErrorAction Ignore).Hash -eq $want }
   "round ${round}: updated=$ok still-open=$(-not $p.HasExited)"
   if (-not $ok) { $failed++; Get-Content "err$round.txt", $log -ErrorAction Ignore; Get-ChildItem (Split-Path $installed) | Out-String }
