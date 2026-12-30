@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	webview2 "github.com/jchv/go-webview2"
 	"golang.org/x/sys/windows"
@@ -88,7 +89,12 @@ func install(home string) {
 	}
 	target := filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "Foliage", "Foliage.exe")
 	if !strings.EqualFold(target, exe) {
-		if err := copyProgram(exe, target); err != nil {
+		err := copyProgram(exe, target)
+		for try := 0; err != nil && try < 20; try++ { // a virus scan can hold the file for a moment
+			time.Sleep(500 * time.Millisecond)
+			err = copyProgram(exe, target)
+		}
+		if err != nil {
 			os.WriteFile(filepath.Join(home, "setup-problem.txt"), []byte(err.Error()), 0o644)
 			if _, err := os.Stat(target); err != nil {
 				return // nothing installed, so there is nothing for an icon to open
@@ -134,9 +140,11 @@ func copyProgram(from, to string) error {
 	}
 	// Windows won't overwrite a program that is open, but it can be renamed.
 	os.Remove(to + ".old")
-	os.Rename(to, to+".old")
+	moved := os.Rename(to, to+".old") == nil
 	if err = os.Rename(to+".new", to); err != nil {
-		os.Rename(to+".old", to)
+		if moved {
+			os.Rename(to+".old", to)
+		}
 		return err
 	}
 	os.Remove(to + ".old")

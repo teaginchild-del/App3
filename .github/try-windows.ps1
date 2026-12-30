@@ -3,6 +3,7 @@ $ErrorActionPreference = 'Stop'
 function Check($what, $ok) { if (-not $ok) { throw "FAILED: $what" }; "ok: $what" }
 function Wait-For($what, $test) {
   foreach ($i in 1..120) { if (& $test) { "ok: $what"; return }; Start-Sleep -Milliseconds 500 }
+  Get-Content "$env:LOCALAPPDATA\Foliage\setup-problem.txt" -ErrorAction Ignore | Out-Host
   throw "FAILED: $what"
 }
 function Shot($name) {
