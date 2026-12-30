@@ -6,7 +6,7 @@ Combine PDFs and images into one PDF, in any order. Everything runs in the brows
 
 ## Use it
 
-- **Windows program:** open `Foliage.exe`. The first time, it copies itself to
+- **Windows program:** download and open [`Foliage.exe`](https://github.com/teaginchild-del/App3/raw/claude/bold-cerf-lo5u8d/Foliage.exe). The first time, it copies itself to
   `%LOCALAPPDATA%\Programs\Foliage` and adds desktop and Start menu icons. Opening a newer
   `Foliage.exe` updates that copy. It isn't code-signed, so Windows may show "Windows protected
   your PC"; choose **More info → Run anyway**.
@@ -19,7 +19,7 @@ Combine PDFs and images into one PDF, in any order. Everything runs in the brows
 ## Developing
 
 Open `index.html` in a browser to try changes. `./build.sh` (needs Node and Go) makes `dist/Foliage.html`
-and `dist/Foliage.exe`. The program in `desktop/` shows that same page in a window, using the WebView2
+and `dist/Foliage.exe`. After the Windows test passes, copy that over the `Foliage.exe` here, which is the one people download. The program in `desktop/` shows that same page in a window, using the WebView2
 engine that comes with Windows. Each push builds both and tries the program on Windows.
 
 After changing the icon, copy `logo.ico` to `desktop/winres/icon.ico` and run
