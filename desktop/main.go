@@ -87,9 +87,12 @@ func install(home string) {
 		return
 	}
 	target := filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "Foliage", "Foliage.exe")
-	if !strings.EqualFold(target, exe) && copyProgram(exe, target) != nil {
-		if _, err := os.Stat(target); err != nil {
-			return // nothing installed, so there is nothing for an icon to open
+	if !strings.EqualFold(target, exe) {
+		if err := copyProgram(exe, target); err != nil {
+			os.WriteFile(filepath.Join(home, "setup-problem.txt"), []byte(err.Error()), 0o644)
+			if _, err := os.Stat(target); err != nil {
+				return // nothing installed, so there is nothing for an icon to open
+			}
 		}
 	}
 	done := filepath.Join(home, "icon-added")

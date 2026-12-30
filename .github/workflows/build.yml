@@ -16,12 +16,15 @@ jobs:
     needs: build
     runs-on: windows-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix: { script: [try-windows, try-updates] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: Foliage, path: dist }
       - shell: pwsh
-        run: ./.github/try-windows.ps1
-      - if: always()
+        run: ./.github/${{ matrix.script }}.ps1
+      - if: always() && matrix.script == 'try-windows'
         uses: actions/upload-artifact@v4
         with: { name: windows-test, path: 'test-output/*', if-no-files-found: ignore }
