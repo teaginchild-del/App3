@@ -9,7 +9,7 @@ function swap(html, from, to) {
 }
 
 // Keep the browser from reading library text as HTML.
-const lib = readFileSync('vendor/pdf-lib.min.js', 'utf8')
+const script = path => readFileSync(path, 'utf8')
   .replace(/<\/(?=script)/gi, '<\\/')
   .replaceAll('<!--', '\\x3c!--');
 
@@ -17,7 +17,8 @@ let html = readFileSync('index.html', 'utf8');
 html = swap(html, '"logo.svg"', `"${dataUri('logo.svg', 'image/svg+xml')}"`);
 html = swap(html, '"vendor/fredoka.woff2"', `"${dataUri('vendor/fredoka.woff2', 'font/woff2')}"`);
 html = swap(html, '<script src="vendor/pdf-lib.min.js"></script>',
-  `<script>/* @cantoo/pdf-lib 2.11.1, MIT licence, https://github.com/cantoo-scribe/pdf-lib */\n${lib}</script>`);
+  `<script>/* @cantoo/pdf-lib 2.11.1, MIT licence, https://github.com/cantoo-scribe/pdf-lib */\n${script('vendor/pdf-lib.min.js')}</script>`);
+html = swap(html, '<script src="vendor/tiff.js"></script>', `<script>${script('vendor/tiff.js')}</script>`);
 
 mkdirSync('dist', { recursive: true });
 writeFileSync('dist/Foliage.html', html);

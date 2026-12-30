@@ -118,13 +118,13 @@
     </svg>
     <h1>Foliage</h1>
   </header>
-  <p class="intro">Put your PDFs in any order and turn them into one. Your files stay on this device.</p>
+  <p class="intro">Put PDFs and images in any order and turn them into one PDF. Your files stay on this device.</p>
 
   <button id="drop" type="button">
     <span class="fan" aria-hidden="true"><i></i><i></i><i></i></span>
-    <span><strong>Choose PDFs</strong>or drop them here</span>
+    <span><strong>Choose files</strong>PDFs or images. You can drop them here too.</span>
   </button>
-  <input id="picker" type="file" accept="application/pdf,.pdf" multiple hidden>
+  <input id="picker" type="file" accept="application/pdf,.pdf,image/*,.tif,.tiff" multiple hidden>
 
   <section id="work" hidden>
     <div class="bar">
@@ -145,6 +145,7 @@
 </main>
 
 <script src="vendor/pdf-lib.min.js"></script>
+<script src="vendor/tiff.js"></script>
 <script>
 const { PDFDocument } = PDFLib;
 const $ = id => document.getElementById(id);
@@ -307,8 +308,7 @@ function updateButtons() {
 // An empty password opens PDFs that only restrict printing or editing.
 const openPdf = bytes => PDFDocument.load(bytes, { password: '', updateMetadata: false });
 
-async function readPdf(file) {
-  const bytes = await file.arrayBuffer();
+async function readPdf(bytes) {
   let doc = await openPdf(bytes);
   // Turn form fields into page content. Otherwise, same-named fields from
   // different files can clash once they share a document.
@@ -321,10 +321,140 @@ async function readPdf(file) {
   } catch {
     doc = await openPdf(bytes); // a failed flatten leaves the document half-changed
   }
+  return doc;
+}
+
+// Go by the file's contents, since names and extensions are often wrong.
+function kindOf(bytes) {
+  const head = String.fromCharCode(...new Uint8Array(bytes, 0, Math.min(1024, bytes.byteLength)));
+  if (head.includes('%PDF-')) return 'pdf';
+  if (head.startsWith('\xff\xd8\xff')) return 'jpeg';
+  if (head.startsWith('\x89PNG')) return 'png';
+  if (head.startsWith('II*\0') || head.startsWith('MM\0*')) return 'tiff';
+  if (/^....ftyp(hei|hev|mif1|msf1)/s.test(head)) return 'heic';
+  if (head.startsWith('PK\x03\x04') || head.startsWith('\xd0\xcf\x11\xe0')) return 'office';
+  return 'other';
+}
+
+// Phone cameras store photos sideways plus a note saying which way is up.
+// Returns that note: 1 is already upright.
+function jpegOrientation(bytes) {
+  const view = new DataView(bytes);
+  for (let at = 2; at + 4 < view.byteLength && view.getUint8(at) === 0xff;) {
+    const marker = view.getUint8(at + 1);
+    if (marker === 0xda) break;
+    if (marker === 0xe1 && view.getUint32(at + 4) === 0x45786966) {
+      const tiff = at + 10, little = view.getUint16(tiff) === 0x4949;
+      const dir = tiff + view.getUint32(tiff + 4, little);
+      for (let i = 0, n = view.getUint16(dir, little); i < n; i++) {
+        if (view.getUint16(dir + 2 + i * 12, little) === 0x112) return view.getUint16(dir + 10 + i * 12, little);
+      }
+    }
+    at += 2 + view.getUint16(at + 2);
+  }
+  return 1;
+}
+
+async function encode(canvas, type) {
+  const blob = await new Promise(done => canvas.toBlob(done, type, .92));
+  if (!blob) throw new Error('image too large');
+  return { type, bytes: await blob.arrayBuffer() };
+}
+
+function makeCanvas(width, height, background) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (background) { ctx.fillStyle = background; ctx.fillRect(0, 0, width, height); }
+  return [canvas, ctx];
+}
+
+// Let the browser decode the image, which also turns it the right way up.
+async function redraw(file, type) {
+  const img = new Image();
+  img.src = URL.createObjectURL(file);
+  try {
+    await img.decode();
+    const [canvas, ctx] = makeCanvas(img.naturalWidth, img.naturalHeight, '#fff');
+    ctx.drawImage(img, 0, 0);
+    return await encode(canvas, type);
+  } finally {
+    URL.revokeObjectURL(img.src);
+  }
+}
+
+// Browsers can't open TIFF, the usual scanner and fax format. One file can hold many pages.
+async function readTiff(bytes) {
+  const images = [];
+  for (const page of UTIF.decode(bytes)) {
+    if (!page.t256) continue;
+    UTIF.decodeImage(bytes, page);
+    const { width, height } = page;
+    const [flat, flatCtx] = makeCanvas(width, height);
+    flatCtx.putImageData(new ImageData(new Uint8ClampedArray(UTIF.toRGBA8(page)), width, height), 0, 0);
+    const turns = { 3: 2, 6: 1, 8: 3 }[page.t274?.[0]] ?? 0;
+    const [canvas, ctx] = turns % 2 ? makeCanvas(height, width, '#fff') : makeCanvas(width, height, '#fff');
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.rotate(turns * Math.PI / 2);
+    ctx.drawImage(flat, -width / 2, -height / 2);
+    // Black-and-white scans stay sharper, and usually smaller, as PNG.
+    images.push(await encode(canvas, (page.t258?.[0] ?? 1) === 1 ? 'image/png' : 'image/jpeg'));
+  }
+  return images;
+}
+
+const PAPER = [[612, 792], [595.28, 841.89], [612, 1008]]; // Letter, A4, Legal, in points
+
+function addImagePage(doc, image) {
+  const { width, height } = image;
+  const wide = width > height;
+  const ratio = Math.max(width, height) / Math.min(width, height);
+  // Scans of a full sheet fill the page. Anything else is centered on Letter with a margin.
+  const sheet = Math.min(width, height) >= 800 && PAPER.find(([w, h]) => Math.abs(ratio / (h / w) - 1) < .02);
+  const [short, long] = sheet || PAPER[0];
+  const page = doc.addPage(wide ? [long, short] : [short, long]);
+  const margin = sheet ? 0 : 36;
+  const scale = Math.min((page.getWidth() - margin * 2) / width, (page.getHeight() - margin * 2) / height, sheet ? Infinity : .75);
+  page.drawImage(image, {
+    x: (page.getWidth() - width * scale) / 2,
+    y: (page.getHeight() - height * scale) / 2,
+    width: width * scale,
+    height: height * scale,
+  });
+}
+
+async function readImages(images) {
+  const doc = await PDFDocument.create();
+  for (const { type, bytes } of images) {
+    addImagePage(doc, type === 'image/png' ? await doc.embedPng(bytes) : await doc.embedJpg(bytes));
+  }
+  await doc.flush();
+  return doc;
+}
+
+async function readFile(file) {
+  const bytes = await file.arrayBuffer();
+  const kind = kindOf(bytes);
+  let doc;
+  if (kind === 'heic' || kind === 'office') throw new Error(kind);
+  else if (kind === 'pdf') doc = await readPdf(bytes);
+  else if (kind === 'tiff') doc = await readImages(await readTiff(bytes));
+  else if (kind === 'png') doc = await readImages([{ type: 'image/png', bytes }]);
+  else if (kind === 'jpeg' && jpegOrientation(bytes) === 1) doc = await readImages([{ type: 'image/jpeg', bytes }]);
+  else doc = await readImages([await redraw(file, /jpe?g|webp|avif/.test(file.type) ? 'image/jpeg' : 'image/png')]);
+
   const pages = doc.getPageCount();
   if (!pages) throw new Error('no pages');
   const id = nextId++;
   return { id, name: file.name, doc, pages, leaf: LEAVES[id % LEAVES.length] };
+}
+
+function explain(file, error) {
+  if (error.message === 'heic') return `${file.name} is an iPhone HEIC photo. Save it as a JPG and add that instead.`;
+  if (error.message === 'office') return `${file.name} looks like a Word, Excel or zip file. Save documents as PDF first, then add the PDF.`;
+  if (/password|encrypt/i.test(`${error.name} ${error.message}`)) return `${file.name} needs a password. Save an unlocked copy and add that instead.`;
+  return `${file.name} couldn't be read as a PDF or image, so it wasn't added.`;
 }
 
 async function addFiles(files) {
@@ -334,12 +464,10 @@ async function addFiles(files) {
   const errors = [];
   for (const file of files) {
     try {
-      items.push(await readPdf(file));
+      items.push(await readFile(file));
     } catch (e) {
       console.error(file.name, e);
-      errors.push(/password|encrypt/i.test(`${e.name} ${e.message}`)
-        ? `${file.name} needs a password. Save an unlocked copy and add that instead.`
-        : `${file.name} couldn't be read as a PDF, so it wasn't added.`);
+      errors.push(explain(file, e));
     }
   }
   render();
