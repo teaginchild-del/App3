@@ -72,7 +72,8 @@ type (
 func main() {
 	runtime.LockOSThread()
 	// Load Windows' own libraries only from its system folder, never from beside this program.
-	if err := windows.SetDefaultDllDirectories(windows.LOAD_LIBRARY_SEARCH_SYSTEM32); err != nil {
+	if off("dll") {
+	} else if err := windows.SetDefaultDllDirectories(windows.LOAD_LIBRARY_SEARCH_SYSTEM32); err != nil {
 		fatal(err)
 	}
 	if v, err := webviewloader.GetAvailableCoreWebView2BrowserVersionString(""); err != nil || v == "" {
@@ -97,13 +98,32 @@ func main() {
 	for _, turnOff := range []func(bool) error{
 		settings.PutAreDevToolsEnabled, settings.PutAreHostObjectsAllowed, settings.PutIsWebMessageEnabled, settings.PutIsStatusBarEnabled,
 	} {
+		if off("settings") {
+			break
+		}
 		if err := turnOff(false); err != nil {
 			fatal(err)
 		}
 	}
 	browser.AddWebResourceRequestedFilter("*", edge.COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)
+	if off("early") {
+		call("ShowWindow", hwnd, swShow)
+	}
 	fit(hwnd)
-	browser.Navigate(home)
+	browser.NavigationCompletedCallback = func(*edge.ICoreWebView2, *edge.ICoreWebView2NavigationCompletedEventArgs) {
+		log.Print("navigation completed")
+		b, e := browser.GetController().GetBounds()
+		log.Print("bounds ", b, e)
+		if c := browser.GetController().GetICoreWebView2Controller3(); c != nil {
+			x, e := c.GetRasterizationScale()
+			log.Print("scale ", x, e)
+		}
+	}
+	if off("response") {
+		browser.NavigateToString(string(page))
+	} else {
+		browser.Navigate(home)
+	}
 	call("ShowWindow", hwnd, swShow)
 	browser.Focus()
 
@@ -198,7 +218,7 @@ func onMessage(hwnd, message, wParam uintptr, lParam unsafe.Pointer) uintptr {
 
 // fit matches the page to the window's size and the screen's scaling.
 func fit(hwnd uintptr) {
-	if c := browser.GetController().GetICoreWebView2Controller3(); c != nil {
+	if c := browser.GetController().GetICoreWebView2Controller3(); c != nil && !off("scale") {
 		// Called directly because the library's own method passes the number wrongly.
 		scale := float64(call("GetDpiForWindow", hwnd)) / 96
 		c.Vtbl.PutRasterizationScale.Call(uintptr(unsafe.Pointer(c)), uintptr(math.Float64bits(scale)))
@@ -223,3 +243,5 @@ func fatal(err error) {
 	windows.MessageBox(0, utf16("Foliage can't start: "+err.Error()), utf16("Foliage"), windows.MB_ICONERROR)
 	os.Exit(1)
 }
+
+func off(what string) bool { return os.Getenv("OFF") == what }

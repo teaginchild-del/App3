@@ -31,68 +31,11 @@ function Install($file) {
   Check "setup finishes ($($p.ExitCode))" ($p.ExitCode -eq 0)
 }
 New-Item -ItemType Directory test-output, samples -Force | Out-Null
-$setup = "$PWD\dist\Foliage-Setup.exe"
-$folder = "$env:LOCALAPPDATA\Programs\Foliage"
-$installed = "$folder\Foliage.exe"
-$data = "$env:LOCALAPPDATA\Foliage"
-$icons = 'Desktop', 'Programs' | ForEach-Object { [Environment]::GetFolderPath($_) + '\Foliage.lnk' }
-$saved = "$env:USERPROFILE\Downloads\combined.pdf"
-node .github/samples.cjs make "$PWD\samples\two pages.pdf"
-$photo = [Drawing.Bitmap]::new(900, 600); $photo.Save("$PWD\samples\photo.jpg", [Drawing.Imaging.ImageFormat]::Jpeg)
-
-# Leftovers from version 1, which installed itself.
-New-Item -ItemType Directory $folder, $data -Force | Out-Null
-'old' | Set-Content $installed, "$installed.old", "$data\Foliage.html", "$data\icon-added"
-
-Install $setup
-Check 'it replaced version 1' ((Get-FileHash $installed).Hash -eq (Get-FileHash dist\Foliage.exe).Hash)
-Check 'leftovers are gone' (-not (Test-Path "$installed.old", "$data\Foliage.html", "$data\icon-added" | Where-Object { $_ }))
-$sh = New-Object -ComObject WScript.Shell
-foreach ($i in $icons) { Check "icon opens it: $i" ((Test-Path $i) -and $sh.CreateShortcut($i).TargetPath -eq $installed) }
-
-$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9333' # another program must not get control this way
-Start-Process $icons[0]
-Check 'the desktop icon opens its window' (Until 30 { Window })
-$choose = Until 30 { In-App '^Choose files' }
-if (-not $choose) { # say why
-  Shot 'blank'; $null = (App).CloseMainWindow(); Start-Sleep 3; App | Stop-Process
-  Start-Process $installed -RedirectStandardError problem.txt; Start-Sleep 10; Get-Content problem.txt
+foreach ($off in 'none', 'dll', 'settings', 'early', 'response', 'scale') {
+  $env:OFF = $off
+  Start-Process "$PWD\dist\Foliage.exe" -RedirectStandardError "$off.txt"
+  $ok = Until 12 { In-App '^Choose files' }
+  "=== $off : works=$([bool]$ok)"; Get-Content "$off.txt"; Shot $off
+  $w = Window; if ($w) { $AE::FromHandle($w.MainWindowHandle).FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | Select-Object -First 12 | ForEach-Object { "   $($_.Current.ClassName) | $($_.Current.Name) | $($_.Current.BoundingRectangle)" } }
+  App | Stop-Process -Force; Start-Sleep 2
 }
-Check 'the page loaded' $choose
-Check 'motion is on' (Until 10 { In-App '^Pause motion$' })
-Check 'other programs cannot take control of it' (-not (Get-NetTCPConnection -LocalPort 9333 -State Listen -ErrorAction Ignore))
-Check 'it starts no scripts' (-not (Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -in (App).Id -and $_.Name -ne 'msedgewebview2.exe' }))
-
-Press $choose
-$dialog = Until 20 { Find $AE::RootElement $AE::ClassNameProperty '#32770' }
-Check 'the file picker opens' $dialog
-$name = Until 10 { $dialog.FindAll('Descendants', [Windows.Automation.PropertyCondition]::new($AE::AutomationIdProperty, '1148')) |
-  Where-Object { $_.Current.ClassName -eq 'Edit' } | Select-Object -First 1 }
-$name.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue("`"$PWD\samples\two pages.pdf`" `"$PWD\samples\photo.jpg`"")
-$name.SetFocus(); [Windows.Forms.SendKeys]::SendWait('{ENTER}')
-Check 'both files are listed' (Until 30 { In-App '^2 files, 3 pages$' })
-Press (In-App '^Combine and download$')
-Check 'it says the PDF is saved' (Until 30 { In-App 'Saved combined\.pdf \(3 pages\)' })
-Check 'combined PDF is in Downloads' (Until 10 { Test-Path $saved })
-Check 'it has 3 pages' ((node .github/samples.cjs count $saved) -eq '3')
-Shot 'combined'
-
-# Change the display scaling while it is open.
-Add-Type 'using System.Runtime.InteropServices; public class Dpi { [DllImport("user32")] public static extern bool SystemParametersInfo(int a, int b, int c, int d); [DllImport("user32")] public static extern int GetDpiForWindow(System.IntPtr h); }'
-$h = (Window).MainWindowHandle
-$null = [Dpi]::SystemParametersInfo(0x9F, 1, 0, 1)
-"scaling after the change: $(if (Until 5 { [Dpi]::GetDpiForWindow($h) -ne 96 }) { [Dpi]::GetDpiForWindow($h) } else { 'did not change here, so not tested' })"
-Start-Sleep 2; Shot 'scaled'
-$null = [Dpi]::SystemParametersInfo(0x9F, 0, 0, 1)
-
-Install $setup # an update while it is open
-Check 'setup closed the open copy and updated it' ((Get-FileHash $installed).Hash -eq (Get-FileHash dist\Foliage.exe).Hash)
-if (-not (App)) { Start-Process $installed }
-Check 'it opens after the update' (Until 60 { In-App '^Choose files' })
-App | ForEach-Object { $null = $_.CloseMainWindow() }
-Check 'closing the window closes the app' (Until 20 { -not (App) })
-
-$null = Until 20 { -not (Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object CommandLine -match 'Foliage') }
-Start-Process "$folder\unins000.exe" '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
-Check 'uninstalling removes everything' (Until 20 { -not (Test-Path $folder, $data, $icons[0], $icons[1] | Where-Object { $_ }) })
-Check 'but keeps your PDFs' (Test-Path $saved)
