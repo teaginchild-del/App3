@@ -5,6 +5,7 @@ Add-Type 'using System; using System.Runtime.InteropServices; public class Win {
   [DllImport("user32")] public static extern bool SystemParametersInfo(int a, int b, int c, int d);
   [DllImport("user32")] public static extern int GetDpiForWindow(IntPtr h);
   [DllImport("user32", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, string l);
+  [DllImport("user32")] public static extern bool ShowWindow(IntPtr h, int s);
   [DllImport("user32")] public static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l); }'
 trap { Shot 'failed'; break }
 $AE = [Windows.Automation.AutomationElement]
@@ -65,9 +66,26 @@ Check 'motion is on' (Until 10 { In-App '^Pause motion$' })
 Check 'other programs cannot take control of it' (-not (Get-NetTCPConnection -LocalPort 9333 -State Listen -ErrorAction Ignore))
 Check 'it starts no scripts' (-not (Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -in (App).Id -and $_.Name -ne 'msedgewebview2.exe' }))
 
-Press $choose
 function Picker { Find $AE::RootElement $AE::ClassNameProperty '#32770' } # looked up afresh, as it is still being built at first
-Check 'the file picker opens' (Until 20 { Picker })
+# Close the picker without choosing anything: with its X, then with Escape.
+foreach ($way in 'X', 'Escape', 'X', 'Escape') {
+  Press (In-App '^Choose files')
+  $p = Until 20 { Picker }
+  Check 'the file picker opens' $p
+  Start-Sleep 1
+  $h = (Picker).Current.NativeWindowHandle
+  if ($way -eq 'X') { $null = [Win]::PostMessage($h, 0x10, 0, 0) } else { [Windows.Forms.SendKeys]::SendWait('{ESC}') }
+  Check "the picker closes with $way" (Until 10 { -not (Find $AE::RootElement $AE::NativeWindowHandleProperty $h) })
+  Start-Sleep 1
+  $message = Picker
+  if ($message) { $message.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { "message: $($_.Current.Name)" } }
+  Check "Foliage stays open after $way" ((Window) -and -not $message -and (In-App '^Choose files'))
+}
+$h = (Window).MainWindowHandle
+foreach ($show in 6, 9, 3, 9) { $null = [Win]::ShowWindow($h, $show); Start-Sleep 1 } # minimize, restore, maximize, restore
+Check 'it survives minimizing and maximizing' (In-App '^Choose files')
+Press (In-App '^Choose files')
+Check 'the file picker opens again' (Until 20 { Picker })
 # 1148 is the name box and 1 is the Open button; both appear a moment after the picker does.
 function Control($id, $class) {
   Until 20 { $p = Picker; if ($p) { $p.FindAll('Descendants', [Windows.Automation.PropertyCondition]::new($AE::AutomationIdProperty, $id)) |
