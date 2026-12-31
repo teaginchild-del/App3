@@ -68,10 +68,15 @@ Check 'it starts no scripts' (-not (Get-CimInstance Win32_Process | Where-Object
 Press $choose
 $dialog = Until 20 { Find $AE::RootElement $AE::ClassNameProperty '#32770' }
 Check 'the file picker opens' $dialog
-$name = Until 10 { $dialog.FindAll('Descendants', [Windows.Automation.PropertyCondition]::new($AE::AutomationIdProperty, '1148')) |
-  Where-Object { $_.Current.ClassName -eq 'Edit' } | Select-Object -First 1 }
+# 1148 is the name box and 1 is the Open button; both appear a moment after the picker does.
+function Control($id, $class) {
+  Until 20 { $dialog.FindAll('Descendants', [Windows.Automation.PropertyCondition]::new($AE::AutomationIdProperty, $id)) |
+    Where-Object { $_.Current.ClassName -eq $class -and $_.Current.NativeWindowHandle } | Select-Object -First 1 }
+}
+$name = Control '1148' 'Edit'
+$open = Control '1' 'Button'
+Check 'the picker is ready' ($name -and $open)
 $null = [Win]::SendMessage($name.Current.NativeWindowHandle, 0x0C, 0, "`"$PWD\samples\two pages.pdf`" `"$PWD\samples\photo.jpg`"") # set the text
-$open = $dialog.FindAll('Children', [Windows.Automation.PropertyCondition]::new($AE::AutomationIdProperty, '1')) | Select-Object -First 1
 $null = [Win]::PostMessage($open.Current.NativeWindowHandle, 0xF5, 0, 0) # click Open
 Check 'both files are listed' (Until 30 { In-App '^2 files, 3 pages$' })
 Press (In-App '^Combine and download$')
