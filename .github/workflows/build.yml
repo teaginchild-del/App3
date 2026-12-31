@@ -35,6 +35,13 @@ jobs:
         with: { name: Foliage, path: dist }
       - shell: pwsh
         run: ./.github/try-windows.ps1
+      - name: Scan with Microsoft Defender
+        if: always()
+        shell: pwsh
+        run: |
+          $mp = Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform\*\MpCmdRun.exe", "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -ErrorAction Ignore | Select-Object -First 1
+          & $mp -SignatureUpdate
+          foreach ($f in 'Foliage-Setup.exe', 'Foliage.exe') { & $mp -Scan -ScanType 3 -File "$PWD\dist\$f" -DisableRemediation; "$f exit code: $LASTEXITCODE"; if ($LASTEXITCODE) { exit 1 } }
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: windows-test, path: 'test-output/*', if-no-files-found: ignore }

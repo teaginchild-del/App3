@@ -38,3 +38,4 @@ Filename: "{app}\Foliage.exe"; Description: "Open Foliage"; Flags: nowait postin
 [UninstallDelete]
 ; The window's own settings and cache. Combined PDFs are in Downloads and are not touched.
 Type: filesandordirs; Name: "{localappdata}\Foliage"
+Type: dirifempty; Name: "{app}"

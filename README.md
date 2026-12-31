@@ -6,10 +6,10 @@ Combine PDFs and images into one PDF, in any order. Everything runs in the brows
 
 ## Use it
 
-- **Windows program:** download and open [`Foliage.exe`](https://github.com/teaginchild-del/App3/raw/claude/bold-cerf-lo5u8d/Foliage.exe). The first time, it copies itself to
-  `%LOCALAPPDATA%\Programs\Foliage` and adds desktop and Start menu icons. Opening a newer
-  `Foliage.exe` updates that copy. It isn't code-signed, so Windows may show "Windows protected
-  your PC"; choose **More info → Run anyway**.
+- **Windows program:** download and open [`Foliage-Setup.exe`](https://github.com/teaginchild-del/App3/raw/claude/bold-cerf-lo5u8d/Foliage-Setup.exe).
+  It installs for the current user (no administrator rights) and adds desktop and Start menu icons.
+  Open a newer one to update, or remove it in Windows **Settings > Apps**. It isn't code-signed yet, so
+  Windows may warn about it.
 - **Any computer:** open `Foliage.html` in a browser.
 
 1. Choose or drop in PDFs and images (JPG, PNG, TIFF, WebP, GIF, BMP).
@@ -19,11 +19,25 @@ Combine PDFs and images into one PDF, in any order. Everything runs in the brows
 ## Developing
 
 Open `index.html` in a browser to try changes. `./build.sh` (needs Node and Go) makes `dist/Foliage.html`
-and `dist/Foliage.exe`. After the Windows test passes, copy that over the `Foliage.exe` here, which is the one people download. The program in `desktop/` shows that same page in a window, using the WebView2
-engine that comes with Windows. Each push builds both and tries the program on Windows.
+and `dist/Foliage.exe`. The program in `desktop/` shows that same page in a window, using the WebView2
+engine that comes with Windows, and `desktop/setup.iss` (Inno Setup) makes the installer. Each push builds
+all of it, then installs and uses it on Windows. After that passes, copy the build's `Foliage-Setup.exe` over
+the one here, which is the one people download.
 
 After changing the icon, copy `logo.ico` to `desktop/winres/icon.ico` and run
 `go run github.com/tc-hib/go-winres@latest make --arch amd64` in `desktop/`.
+
+## For IT
+
+- `Foliage-Setup.exe /VERYSILENT` installs without windows. Files go in `%LOCALAPPDATA%\Programs\Foliage`;
+  the window's settings and cache go in `%LOCALAPPDATA%\Foliage`. Uninstalling removes both.
+- It needs the Microsoft Edge WebView2 Runtime, which is part of Windows 11.
+- The program doesn't start scripts or other programs, apart from Microsoft's WebView2 processes. It doesn't
+  update itself or listen on the network.
+- The page can only run its own scripts, and every web request it makes is refused. Files stay on the computer.
+  WebView2 itself is Microsoft's and may contact Microsoft, as Edge does.
+- Version 1 (`Foliage.exe`) copied itself into place, ran PowerShell to make its icons, and loaded a DLL from memory.
+  Version 2 does none of that and replaces version 1 when installed.
 
 ## Limits
 
