@@ -84,6 +84,10 @@ func main() {
 		fatal(err)
 	}
 
+	if off("com") {
+	} else if err := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED); err != nil {
+		fatal(err)
+	}
 	hwnd := newWindow()
 	browser = edge.NewChromium()
 	browser.SetErrorCallback(fatal)
@@ -224,6 +228,9 @@ func fit(hwnd uintptr) {
 		c.Vtbl.PutRasterizationScale.Call(uintptr(unsafe.Pointer(c)), uintptr(math.Float64bits(scale)))
 	}
 	browser.Resize()
+	if off("show") {
+		log.Print("show ", browser.Show())
+	}
 }
 
 // The next line keeps anything Windows is given a pointer to from moving during the call.

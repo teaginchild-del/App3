@@ -31,7 +31,7 @@ function Install($file) {
   Check "setup finishes ($($p.ExitCode))" ($p.ExitCode -eq 0)
 }
 New-Item -ItemType Directory test-output, samples -Force | Out-Null
-foreach ($off in 'none', 'dll', 'settings', 'early', 'response', 'scale') {
+foreach ($off in 'none', 'com', 'show', 'dll') {
   $env:OFF = $off
   Start-Process "$PWD\dist\Foliage.exe" -RedirectStandardError "$off.txt"
   $ok = Until 12 { In-App '^Choose files' }
