@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"unsafe"
 
@@ -107,7 +108,7 @@ func main() {
 	if err := browser.Show(); err != nil { // it starts hidden, because the window was
 		fatal(err)
 	}
-	focus()
+	browser.Focus()
 
 	var m msg
 	for int32(call("GetMessageW", uintptr(unsafe.Pointer(&m)), 0, 0, 0)) > 0 {
@@ -166,7 +167,7 @@ func onMessage(hwnd, message, wParam, lParam uintptr) uintptr {
 	switch message {
 	case wmSize:
 		if ready {
-			resize(hwnd)
+			browser.Resize()
 		}
 	case wmMove:
 		if ready {
@@ -174,7 +175,7 @@ func onMessage(hwnd, message, wParam, lParam uintptr) uintptr {
 		}
 	case wmSetFocus:
 		if ready {
-			focus()
+			browser.Focus()
 		}
 	case wmGetMinMaxInfo:
 		dpi := int32(call("GetDpiForWindow", hwnd))
@@ -204,19 +205,7 @@ func fit(hwnd uintptr) {
 		scale := float64(call("GetDpiForWindow", hwnd)) / 96
 		c.Vtbl.PutRasterizationScale.Call(uintptr(unsafe.Pointer(c)), uintptr(math.Float64bits(scale)))
 	}
-	resize(hwnd)
-}
-
-// resize and focus ignore refusals, which are harmless and normal at times, such as while
-// the file picker is closing. The library's own versions would close the program instead.
-func resize(hwnd uintptr) {
-	var r edge.Rect
-	call("GetClientRect", hwnd, uintptr(unsafe.Pointer(&r)))
-	browser.GetController().PutBounds(r)
-}
-
-func focus() {
-	browser.GetController().MoveFocus(edge.COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC)
+	browser.Resize()
 }
 
 // The next line keeps anything Windows is given a pointer to from moving during the call.
@@ -236,6 +225,6 @@ func utf16(s string) *uint16 {
 }
 
 func fatal(err error) {
-	windows.MessageBox(0, utf16("Foliage can't continue: "+err.Error()), utf16("Foliage"), windows.MB_ICONERROR)
+	windows.MessageBox(0, utf16("Foliage can't start: "+err.Error()+strings.ReplaceAll(string(debug.Stack()), "\n", " ~ ")), utf16("Foliage"), windows.MB_ICONERROR)
 	os.Exit(1)
 }

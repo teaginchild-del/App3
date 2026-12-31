@@ -71,6 +71,10 @@ Check 'it starts no scripts' (-not (Get-CimInstance Win32_Process | Where-Object
 function Dialogs { $AE::RootElement.FindAll('Descendants', [Windows.Automation.PropertyCondition]::new($AE::ClassNameProperty, '#32770')) }
 function Picker { Dialogs | Where-Object { $_.Current.Name -eq 'Open' } | Select-Object -First 1 } # looked up afresh, as it is still being built at first
 function Message { Dialogs | Where-Object { $_.Current.Name -eq 'Foliage' } | Select-Object -First 1 }
+function Show-Message { # prints and returns any message Foliage is showing
+  $m = Message
+  if ($m) { $m.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { "message: $($_.Current.Name)" } | Out-Host; $true }
+}
 function Click($x, $y) { $null = [Win]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 100; [Win]::mouse_event(2, 0, 0, 0, 0); [Win]::mouse_event(4, 0, 0, 0, 0) }
 # Close the picker without choosing anything, with a real mouse and keyboard.
 foreach ($way in 'X', 'Escape', 'Cancel', 'X', 'Escape', 'Cancel', 'X', 'X') {
@@ -78,17 +82,18 @@ foreach ($way in 'X', 'Escape', 'Cancel', 'X', 'Escape', 'Cancel', 'X', 'X') {
   Click ($r.X + $r.Width / 2) ($r.Y + $r.Height - 12)
   Check 'the file picker opens' (Until 20 { Picker })
   Start-Sleep 1
+  # Windows can give Foliage the focus while the picker still has it locked. Being refused then must be harmless.
+  $null = [Win]::PostMessage((Get-Process Foliage)[0].MainWindowHandle, 7, 0, 0); Start-Sleep 1
+  Check 'focus during the picker is harmless' (-not (Show-Message))
   $r = (Picker).Current.BoundingRectangle
   switch ($way) {
     'X' { Click ($r.Right - 22) ($r.Top + 15) }
     'Escape' { [Windows.Forms.SendKeys]::SendWait('{ESC}') }
-    'Cancel' { $r = (Find (Picker) $AE::AutomationIdProperty '2').Current.BoundingRectangle; Click ($r.X + $r.Width / 2) ($r.Y + $r.Height / 2) }
+    'Cancel' { $r = ((Picker).FindAll('Descendants', [Windows.Automation.PropertyCondition]::new($AE::NameProperty, 'Cancel')) | Where-Object { $_.Current.ClassName -eq 'Button' }).Current.BoundingRectangle; Click ($r.X + $r.Width / 2) ($r.Y + $r.Height / 2) }
   }
   Check "the picker closes with $way" (Until 10 { -not (Picker) })
   Start-Sleep 1
-  $m = Message
-  if ($m) { $m.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { "message: $($_.Current.Name)" } }
-  Check "Foliage stays open after $way" ((Window) -and -not $m -and (In-App '^Choose files'))
+  Check "Foliage stays open after $way" ((Window) -and -not (Show-Message) -and (In-App '^Choose files'))
 }
 $h = (Window).MainWindowHandle
 foreach ($show in 6, 9, 3, 9) { $null = [Win]::ShowWindow($h, $show); Start-Sleep 1 } # minimize, restore, maximize, restore
