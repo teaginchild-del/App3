@@ -8,6 +8,7 @@ package main
 import (
 	_ "embed"
 	"fmt"
+	"log"
 	"math"
 	"os"
 	"path/filepath"
@@ -129,6 +130,7 @@ func respond(request *edge.ICoreWebView2WebResourceRequest, args *edge.ICoreWebV
 		fatal(err)
 	}
 	defer response.Release()
+	log.Printf("%d %.80s", status, address)
 	if status == 200 {
 		if err := response.PutByteContent(page); err != nil {
 			fatal(err)
@@ -204,6 +206,9 @@ func fit(hwnd uintptr) {
 	browser.Resize()
 }
 
+// The next line keeps anything Windows is given a pointer to from moving during the call.
+//
+//go:uintptrescapes
 func call(name string, args ...uintptr) uintptr {
 	r, _, _ := user32.NewProc(name).Call(args...)
 	return r

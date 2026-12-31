@@ -53,7 +53,11 @@ foreach ($i in $icons) { Check "icon opens it: $i" ((Test-Path $i) -and $sh.Crea
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9333' # another program must not get control this way
 Start-Process $icons[0]
 Check 'the desktop icon opens its window' (Until 30 { Window })
-$choose = Until 60 { In-App '^Choose files' }
+$choose = Until 30 { In-App '^Choose files' }
+if (-not $choose) { # say why
+  Shot 'blank'; $null = (App).CloseMainWindow(); Start-Sleep 3; App | Stop-Process
+  Start-Process $installed -RedirectStandardError problem.txt; Start-Sleep 10; Get-Content problem.txt
+}
 Check 'the page loaded' $choose
 Check 'motion is on' (Until 10 { In-App '^Pause motion$' })
 Check 'other programs cannot take control of it' (-not (Get-NetTCPConnection -LocalPort 9333 -State Listen -ErrorAction Ignore))
