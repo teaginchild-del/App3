@@ -96,5 +96,8 @@ Check 'closing the window closes the app' (Until 20 { -not (App) })
 
 $null = Until 20 { -not (Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object CommandLine -match 'Foliage') }
 Start-Process "$folder\unins000.exe" '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
+$null = Until 20 { -not ($folder, $data, $icons[0], $icons[1] | Where-Object { Test-Path $_ }) }
+$folder, $data, $icons[0], $icons[1] | Where-Object { Test-Path $_ } | ForEach-Object { "left behind: $_"; Get-ChildItem $_ -Recurse -Force | Select-Object -First 8 -ExpandProperty FullName }
+Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | ForEach-Object { "still running: $($_.CommandLine)" }
 Check 'uninstalling removes everything' (Until 20 { -not (Test-Path $folder, $data, $icons[0], $icons[1] | Where-Object { $_ }) })
 Check 'but keeps your PDFs' (Test-Path $saved)
