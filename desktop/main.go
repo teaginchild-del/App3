@@ -8,13 +8,11 @@ package main
 import (
 	_ "embed"
 	"fmt"
-	"log"
 	"math"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"time"
 	"unsafe"
 
 	"github.com/wailsapp/go-webview2/pkg/edge"
@@ -73,8 +71,7 @@ type (
 func main() {
 	runtime.LockOSThread()
 	// Load Windows' own libraries only from its system folder, never from beside this program.
-	if off("dll") {
-	} else if err := windows.SetDefaultDllDirectories(windows.LOAD_LIBRARY_SEARCH_SYSTEM32); err != nil {
+	if err := windows.SetDefaultDllDirectories(windows.LOAD_LIBRARY_SEARCH_SYSTEM32); err != nil {
 		fatal(err)
 	}
 	if v, err := webviewloader.GetAvailableCoreWebView2BrowserVersionString(""); err != nil || v == "" {
@@ -85,29 +82,8 @@ func main() {
 		fatal(err)
 	}
 
-	go func() {
-		time.Sleep(6 * time.Second)
-		b := make([]byte, 1<<16)
-		log.Printf("messages %v\n%s", counts, b[:runtime.Stack(b, true)])
-	}()
 	hwnd := newWindow()
-	if off("before") {
-		call("ShowWindow", hwnd, swShow)
-	}
-	switch os.Getenv("OFF") {
-	case "plain":
-		page = []byte("<!doctype html><title>x</title><h1>Choose files plain</h1>")
-	case "nocsp":
-		i := strings.Index(string(page), "<meta http-equiv")
-		j := strings.Index(string(page), "<title>")
-		page = append(append([]byte{}, page[:i]...), page[j:]...)
-	}
-	b := edge.NewChromium()
-	b.ProcessFailedCallback = func(_ *edge.ICoreWebView2, a *edge.ICoreWebView2ProcessFailedEventArgs) {
-		k, e := a.GetProcessFailedKind()
-		log.Print("PROCESS FAILED ", k, e)
-	}
-	browser = b
+	browser = edge.NewChromium()
 	browser.SetErrorCallback(fatal)
 	browser.DataPath = filepath.Join(data, "Foliage", "Window")
 	browser.SetGlobalPermission(edge.CoreWebView2PermissionStateDeny) // camera, location and so on
@@ -120,36 +96,18 @@ func main() {
 	for _, turnOff := range []func(bool) error{
 		settings.PutAreDevToolsEnabled, settings.PutAreHostObjectsAllowed, settings.PutIsWebMessageEnabled, settings.PutIsStatusBarEnabled,
 	} {
-		if off("settings") {
-			break
-		}
 		if err := turnOff(false); err != nil {
 			fatal(err)
 		}
 	}
 	browser.AddWebResourceRequestedFilter("*", edge.COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)
-	if off("early") {
-		call("ShowWindow", hwnd, swShow)
-	}
 	fit(hwnd)
-	browser.NavigationCompletedCallback = func(*edge.ICoreWebView2, *edge.ICoreWebView2NavigationCompletedEventArgs) {
-		log.Print("navigation completed")
-		b, e := browser.GetController().GetBounds()
-		log.Print("bounds ", b, e)
-		if c := browser.GetController().GetICoreWebView2Controller3(); c != nil {
-			x, e := c.GetRasterizationScale()
-			log.Print("scale ", x, e)
-		}
-	}
-	if off("response") {
-		browser.NavigateToString(string(page))
-	} else {
-		browser.Navigate(home)
-	}
+	browser.Navigate(home)
 	call("ShowWindow", hwnd, swShow)
-	if !off("focus") {
-		browser.Focus()
+	if err := browser.Show(); err != nil { // it starts hidden, because the window was
+		fatal(err)
 	}
+	browser.Focus()
 
 	var m msg
 	for int32(call("GetMessageW", uintptr(unsafe.Pointer(&m)), 0, 0, 0)) > 0 {
@@ -174,7 +132,6 @@ func respond(request *edge.ICoreWebView2WebResourceRequest, args *edge.ICoreWebV
 		fatal(err)
 	}
 	defer response.Release()
-	log.Printf("%d %.80s", status, address)
 	if status == 200 {
 		if err := response.PutByteContent(page); err != nil {
 			fatal(err)
@@ -205,7 +162,6 @@ func newWindow() uintptr {
 }
 
 func onMessage(hwnd, message, wParam, lParam uintptr) uintptr {
-	counts[message]++
 	ready := browser != nil && browser.GetController() != nil
 	switch message {
 	case wmSize:
@@ -213,11 +169,11 @@ func onMessage(hwnd, message, wParam, lParam uintptr) uintptr {
 			browser.Resize()
 		}
 	case wmMove:
-		if ready && !off("move") {
+		if ready {
 			browser.NotifyParentWindowPositionChanged()
 		}
 	case wmSetFocus:
-		if ready && !off("focus") {
+		if ready {
 			browser.Focus()
 		}
 	case wmGetMinMaxInfo:
@@ -243,15 +199,12 @@ func onMessage(hwnd, message, wParam, lParam uintptr) uintptr {
 
 // fit matches the page to the window's size and the screen's scaling.
 func fit(hwnd uintptr) {
-	if c := browser.GetController().GetICoreWebView2Controller3(); c != nil && !off("scale") {
+	if c := browser.GetController().GetICoreWebView2Controller3(); c != nil {
 		// Called directly because the library's own method passes the number wrongly.
 		scale := float64(call("GetDpiForWindow", hwnd)) / 96
 		c.Vtbl.PutRasterizationScale.Call(uintptr(unsafe.Pointer(c)), uintptr(math.Float64bits(scale)))
 	}
 	browser.Resize()
-	if off("show") {
-		log.Print("show ", browser.Show())
-	}
 }
 
 // The next line keeps anything Windows is given a pointer to from moving during the call.
@@ -262,6 +215,9 @@ func call(name string, args ...uintptr) uintptr {
 	return r
 }
 
+// pointer turns an address from a Windows message into a Go pointer.
+func pointer(address uintptr) unsafe.Pointer { return *(*unsafe.Pointer)(unsafe.Pointer(&address)) }
+
 func utf16(s string) *uint16 {
 	p, _ := windows.UTF16PtrFromString(s)
 	return p
@@ -271,10 +227,3 @@ func fatal(err error) {
 	windows.MessageBox(0, utf16("Foliage can't start: "+err.Error()), utf16("Foliage"), windows.MB_ICONERROR)
 	os.Exit(1)
 }
-
-func off(what string) bool { return os.Getenv("OFF") == what }
-
-var counts = map[uintptr]int{}
-
-// pointer turns an address Windows passed in a message into a Go pointer.
-func pointer(address uintptr) unsafe.Pointer { return *(*unsafe.Pointer)(unsafe.Pointer(&address)) }
