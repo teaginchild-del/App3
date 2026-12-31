@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 	"unsafe"
 
 	"github.com/wailsapp/go-webview2/pkg/edge"
@@ -84,10 +85,11 @@ func main() {
 		fatal(err)
 	}
 
-	if off("com") {
-	} else if err := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED); err != nil {
-		fatal(err)
-	}
+	go func() {
+		time.Sleep(6 * time.Second)
+		b := make([]byte, 1<<16)
+		log.Printf("messages %v\n%s", counts, b[:runtime.Stack(b, true)])
+	}()
 	hwnd := newWindow()
 	browser = edge.NewChromium()
 	browser.SetErrorCallback(fatal)
@@ -129,7 +131,9 @@ func main() {
 		browser.Navigate(home)
 	}
 	call("ShowWindow", hwnd, swShow)
-	browser.Focus()
+	if !off("focus") {
+		browser.Focus()
+	}
 
 	var m msg
 	for int32(call("GetMessageW", uintptr(unsafe.Pointer(&m)), 0, 0, 0)) > 0 {
@@ -184,7 +188,8 @@ func newWindow() uintptr {
 	return hwnd
 }
 
-func onMessage(hwnd, message, wParam uintptr, lParam unsafe.Pointer) uintptr {
+func onMessage(hwnd, message, wParam, lParam uintptr) uintptr {
+	counts[message]++
 	ready := browser != nil && browser.GetController() != nil
 	switch message {
 	case wmSize:
@@ -192,11 +197,11 @@ func onMessage(hwnd, message, wParam uintptr, lParam unsafe.Pointer) uintptr {
 			browser.Resize()
 		}
 	case wmMove:
-		if ready {
+		if ready && !off("move") {
 			browser.NotifyParentWindowPositionChanged()
 		}
 	case wmSetFocus:
-		if ready {
+		if ready && !off("focus") {
 			browser.Focus()
 		}
 	case wmGetMinMaxInfo:
@@ -204,10 +209,10 @@ func onMessage(hwnd, message, wParam uintptr, lParam unsafe.Pointer) uintptr {
 		if dpi == 0 {
 			dpi = 96
 		}
-		(*minMaxInfo)(lParam).minTrack = point{420 * dpi / 96, 480 * dpi / 96}
+		(*minMaxInfo)(pointer(lParam)).minTrack = point{420 * dpi / 96, 480 * dpi / 96}
 		return 0
 	case wmDpiChanged: // moved to a screen with different scaling
-		r := (*rect)(lParam)
+		r := (*rect)(pointer(lParam))
 		call("SetWindowPos", hwnd, 0, uintptr(r.left), uintptr(r.top), uintptr(r.right-r.left), uintptr(r.bottom-r.top), swpNoZOrder|swpNoActivate)
 		if ready {
 			fit(hwnd)
@@ -217,7 +222,7 @@ func onMessage(hwnd, message, wParam uintptr, lParam unsafe.Pointer) uintptr {
 		call("PostQuitMessage", 0)
 		return 0
 	}
-	return call("DefWindowProcW", hwnd, message, wParam, uintptr(lParam))
+	return call("DefWindowProcW", hwnd, message, wParam, lParam)
 }
 
 // fit matches the page to the window's size and the screen's scaling.
@@ -252,3 +257,8 @@ func fatal(err error) {
 }
 
 func off(what string) bool { return os.Getenv("OFF") == what }
+
+var counts = map[uintptr]int{}
+
+// pointer turns an address Windows passed in a message into a Go pointer.
+func pointer(address uintptr) unsafe.Pointer { return *(*unsafe.Pointer)(unsafe.Pointer(&address)) }
