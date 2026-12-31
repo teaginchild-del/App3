@@ -1,8 +1,14 @@
 # Installs and uses the real program the way a person would, by pressing its buttons.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
+Add-Type 'using System; using System.Runtime.InteropServices; public class Win {
+  [DllImport("user32")] public static extern bool SystemParametersInfo(int a, int b, int c, int d);
+  [DllImport("user32")] public static extern int GetDpiForWindow(IntPtr h);
+  [DllImport("user32", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, string l);
+  [DllImport("user32")] public static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l); }'
+trap { Shot 'failed'; break }
 $AE = [Windows.Automation.AutomationElement]
-function Check($what, $ok) { if (-not $ok) { Shot 'failed'; throw "FAILED: $what" }; "ok: $what" }
+function Check($what, $ok) { if (-not $ok) { throw "FAILED: $what" }; "ok: $what" }
 function Until($seconds, $test) {
   $end = (Get-Date).AddSeconds($seconds)
   do { $r = & $test; if ($r) { return $r }; Start-Sleep -Milliseconds 250 } while ((Get-Date) -lt $end)
@@ -64,8 +70,9 @@ $dialog = Until 20 { Find $AE::RootElement $AE::ClassNameProperty '#32770' }
 Check 'the file picker opens' $dialog
 $name = Until 10 { $dialog.FindAll('Descendants', [Windows.Automation.PropertyCondition]::new($AE::AutomationIdProperty, '1148')) |
   Where-Object { $_.Current.ClassName -eq 'Edit' } | Select-Object -First 1 }
-$name.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue("`"$PWD\samples\two pages.pdf`" `"$PWD\samples\photo.jpg`"")
-$name.SetFocus(); [Windows.Forms.SendKeys]::SendWait('{ENTER}')
+$null = [Win]::SendMessage($name.Current.NativeWindowHandle, 0x0C, 0, "`"$PWD\samples\two pages.pdf`" `"$PWD\samples\photo.jpg`"") # set the text
+$open = $dialog.FindAll('Children', [Windows.Automation.PropertyCondition]::new($AE::AutomationIdProperty, '1')) | Select-Object -First 1
+$null = [Win]::PostMessage($open.Current.NativeWindowHandle, 0xF5, 0, 0) # click Open
 Check 'both files are listed' (Until 30 { In-App '^2 files, 3 pages$' })
 Press (In-App '^Combine and download$')
 Check 'it says the PDF is saved' (Until 30 { In-App 'Saved combined\.pdf \(3 pages\)' })
@@ -74,12 +81,11 @@ Check 'it has 3 pages' ((node .github/samples.cjs count $saved) -eq '3')
 Shot 'combined'
 
 # Change the display scaling while it is open.
-Add-Type 'using System.Runtime.InteropServices; public class Dpi { [DllImport("user32")] public static extern bool SystemParametersInfo(int a, int b, int c, int d); [DllImport("user32")] public static extern int GetDpiForWindow(System.IntPtr h); }'
 $h = (Window).MainWindowHandle
-$null = [Dpi]::SystemParametersInfo(0x9F, 1, 0, 1)
-"scaling after the change: $(if (Until 5 { [Dpi]::GetDpiForWindow($h) -ne 96 }) { [Dpi]::GetDpiForWindow($h) } else { 'did not change here, so not tested' })"
+$null = [Win]::SystemParametersInfo(0x9F, 1, 0, 1)
+"scaling after the change: $(if (Until 5 { [Win]::GetDpiForWindow($h) -ne 96 }) { [Win]::GetDpiForWindow($h) } else { 'did not change here, so not tested' })"
 Start-Sleep 2; Shot 'scaled'
-$null = [Dpi]::SystemParametersInfo(0x9F, 0, 0, 1)
+$null = [Win]::SystemParametersInfo(0x9F, 0, 0, 1)
 
 Install $setup # an update while it is open
 Check 'setup closed the open copy and updated it' ((Get-FileHash $installed).Hash -eq (Get-FileHash dist\Foliage.exe).Hash)
