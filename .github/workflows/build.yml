@@ -2,29 +2,39 @@ name: Build
 on: [push, workflow_dispatch]
 permissions:
   contents: read
+# Actions are pinned to exact versions so nobody can change what they do later.
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with: { go-version-file: desktop/go.mod, cache-dependency-path: desktop/go.sum }
       - run: ./build.sh
-      - uses: actions/upload-artifact@v4
+        shell: bash
+      - name: Make the installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --version 6.4.3 --yes --no-progress }
+          & $iscc /Qp desktop\setup.iss
+          if ($LASTEXITCODE) { exit 1 }
+          Get-FileHash dist\* | Format-List
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: Foliage, path: dist }
   try-it:
     needs: build
     runs-on: windows-latest
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix: { script: [try-windows, try-updates] }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with: { name: Foliage, path: dist }
       - shell: pwsh
-        run: ./.github/${{ matrix.script }}.ps1
-      - if: always() && matrix.script == 'try-windows'
-        uses: actions/upload-artifact@v4
+        run: ./.github/try-windows.ps1
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: windows-test, path: 'test-output/*', if-no-files-found: ignore }

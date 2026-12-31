@@ -1,66 +1,94 @@
-# Uses the real program the way a person would: first run, combine files, close, reopen from the icon.
+# Installs and uses the real program the way a person would, by pressing its buttons.
 $ErrorActionPreference = 'Stop'
-function Check($what, $ok) { if (-not $ok) { throw "FAILED: $what" }; "ok: $what" }
-function Wait-For($what, $test) {
-  foreach ($i in 1..120) { if (& $test) { "ok: $what"; return }; Start-Sleep -Milliseconds 500 }
-  Get-Content "$env:LOCALAPPDATA\Foliage\setup-problem.txt" -ErrorAction Ignore | Out-Host
-  throw "FAILED: $what"
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
+$AE = [Windows.Automation.AutomationElement]
+function Check($what, $ok) { if (-not $ok) { Shot 'failed'; throw "FAILED: $what" }; "ok: $what" }
+function Until($seconds, $test) {
+  $end = (Get-Date).AddSeconds($seconds)
+  do { $r = & $test; if ($r) { return $r }; Start-Sleep -Milliseconds 250 } while ((Get-Date) -lt $end)
 }
 function Shot($name) {
   try {
-    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     $b = [Windows.Forms.SystemInformation]::VirtualScreen
     $bmp = [Drawing.Bitmap]::new($b.Width, $b.Height)
     [Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size)
     $bmp.Save("$PWD\test-output\$name.png")
-  } catch { "no screenshot: $_" }
+  } catch { "no screenshot: $_" | Out-Host }
 }
-function Has-Window { [bool](Get-Process Foliage -ErrorAction Ignore | Where-Object MainWindowTitle -eq 'Foliage') }
-function Close-App {
-  Get-Process Foliage | ForEach-Object { $_.CloseMainWindow() | Out-Null }
-  Wait-For 'closing the window closes the app' { -not (Get-Process Foliage -ErrorAction Ignore) }
+function App { Get-Process Foliage -ErrorAction Ignore }
+function Window { App | Where-Object MainWindowTitle -eq 'Foliage' }
+function Find($root, $property, $value) {
+  $root.FindFirst('Descendants', [Windows.Automation.PropertyCondition]::new($property, $value))
 }
-New-Item -ItemType Directory test-output -Force | Out-Null
-$installed = "$env:LOCALAPPDATA\Programs\Foliage\Foliage.exe"
+function In-App($pattern) { # the first thing in the window whose name matches
+  $w = Window; if (-not $w) { return }
+  $AE::FromHandle($w.MainWindowHandle).FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) |
+    Where-Object { $_.Current.Name -match $pattern } | Select-Object -First 1
+}
+function Press($element) { $element.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
+function Install($file) {
+  $p = Start-Process $file '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$PWD\test-output\setup.log" -PassThru -Wait
+  Check "setup finishes ($($p.ExitCode))" ($p.ExitCode -eq 0)
+}
+New-Item -ItemType Directory test-output, samples -Force | Out-Null
+$setup = "$PWD\dist\Foliage-Setup.exe"
+$folder = "$env:LOCALAPPDATA\Programs\Foliage"
+$installed = "$folder\Foliage.exe"
+$data = "$env:LOCALAPPDATA\Foliage"
 $icons = 'Desktop', 'Programs' | ForEach-Object { [Environment]::GetFolderPath($_) + '\Foliage.lnk' }
-$saved = "$env:USERPROFILE\Downloads\from-exe.pdf"
+$saved = "$env:USERPROFILE\Downloads\combined.pdf"
+node .github/samples.cjs make "$PWD\samples\two pages.pdf"
+$photo = [Drawing.Bitmap]::new(900, 600); $photo.Save("$PWD\samples\photo.jpg", [Drawing.Imaging.ImageFormat]::Jpeg)
 
-$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9333' # lets the test press buttons
-# The same setting as a machine policy, in case the variable is ignored for programs run as administrator.
-$policy = 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
-New-Item $policy -Force | Out-Null
-Set-ItemProperty $policy 'Foliage.exe' '--remote-debugging-port=9333'
-Start-Process "$PWD\dist\Foliage.exe"
-Wait-For 'its own window is open' { Has-Window }
-Wait-For 'icons added' { (Test-Path $icons[0]) -and (Test-Path $icons[1]) }
+# Leftovers from version 1, which installed itself.
+New-Item -ItemType Directory $folder, $data -Force | Out-Null
+'old' | Set-Content $installed, "$installed.old", "$data\Foliage.html", "$data\icon-added"
+
+Install $setup
+Check 'it replaced version 1' ((Get-FileHash $installed).Hash -eq (Get-FileHash dist\Foliage.exe).Hash)
+Check 'leftovers are gone' (-not (Test-Path "$installed.old", "$data\Foliage.html", "$data\icon-added" | Where-Object { $_ }))
 $sh = New-Object -ComObject WScript.Shell
-foreach ($i in $icons) { Check "icon opens the installed copy: $i" ($sh.CreateShortcut($i).TargetPath -eq $installed) }
-node .github/try-page.mjs
-$combined = $LASTEXITCODE -eq 0
-if ($combined) {
-  Wait-For 'combined PDF is in Downloads' { Test-Path $saved }
-  Copy-Item $saved test-output
-  Shot 'combined'
-} else { # say why, finish the other checks, then fail at the end
-  Shot 'failed'
-  "administrator: $(([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators'))"
-  Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object CommandLine -notmatch '--type=' | ForEach-Object { "engine: $($_.CommandLine)" }
-  Get-NetTCPConnection -LocalPort 9333 -ErrorAction Ignore | Out-String
-}
-Remove-Item $policy -Recurse
-Close-App
+foreach ($i in $icons) { Check "icon opens it: $i" ((Test-Path $i) -and $sh.CreateShortcut($i).TargetPath -eq $installed) }
 
-$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = ''
+$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9333' # another program must not get control this way
 Start-Process $icons[0]
-Wait-For 'the desktop icon opens it' { Has-Window }
-Check 'the installed copy is the one running' ((Get-Process Foliage).Path -eq $installed)
+Check 'the desktop icon opens its window' (Until 30 { Window })
+$choose = Until 60 { In-App '^Choose files' }
+Check 'the page loaded' $choose
+Check 'motion is on' (Until 10 { In-App '^Pause motion$' })
+Check 'other programs cannot take control of it' (-not (Get-NetTCPConnection -LocalPort 9333 -State Listen -ErrorAction Ignore))
+Check 'it starts no scripts' (-not (Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -in (App).Id -and $_.Name -ne 'msedgewebview2.exe' }))
 
-# Opening a newer download while the installed copy is open updates it.
-Copy-Item dist\Foliage.exe newer.exe
-Add-Content newer.exe 'x' -NoNewline
-Start-Process "$PWD\newer.exe"
-$want = (Get-FileHash newer.exe).Hash
-Wait-For 'a newer download updates the installed copy' { (Test-Path $installed) -and (Get-FileHash $installed).Hash -eq $want }
-Get-Process newer | Stop-Process
-Close-App
-if (-not $combined) { throw 'FAILED: combining files' }
+Press $choose
+$dialog = Until 20 { Find $AE::RootElement $AE::ClassNameProperty '#32770' }
+Check 'the file picker opens' $dialog
+$name = Until 10 { $dialog.FindAll('Descendants', [Windows.Automation.PropertyCondition]::new($AE::AutomationIdProperty, '1148')) |
+  Where-Object { $_.Current.ClassName -eq 'Edit' } | Select-Object -First 1 }
+$name.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue("`"$PWD\samples\two pages.pdf`" `"$PWD\samples\photo.jpg`"")
+$name.SetFocus(); [Windows.Forms.SendKeys]::SendWait('{ENTER}')
+Check 'both files are listed' (Until 30 { In-App '^2 files, 3 pages$' })
+Press (In-App '^Combine and download$')
+Check 'it says the PDF is saved' (Until 30 { In-App 'Saved combined\.pdf \(3 pages\)' })
+Check 'combined PDF is in Downloads' (Until 10 { Test-Path $saved })
+Check 'it has 3 pages' ((node .github/samples.cjs count $saved) -eq '3')
+Shot 'combined'
+
+# Change the display scaling while it is open.
+Add-Type 'using System.Runtime.InteropServices; public class Dpi { [DllImport("user32")] public static extern bool SystemParametersInfo(int a, int b, int c, int d); [DllImport("user32")] public static extern int GetDpiForWindow(System.IntPtr h); }'
+$h = (Window).MainWindowHandle
+$null = [Dpi]::SystemParametersInfo(0x9F, 1, 0, 1)
+"scaling after the change: $(if (Until 5 { [Dpi]::GetDpiForWindow($h) -ne 96 }) { [Dpi]::GetDpiForWindow($h) } else { 'did not change here, so not tested' })"
+Start-Sleep 2; Shot 'scaled'
+$null = [Dpi]::SystemParametersInfo(0x9F, 0, 0, 1)
+
+Install $setup # an update while it is open
+Check 'setup closed the open copy and updated it' ((Get-FileHash $installed).Hash -eq (Get-FileHash dist\Foliage.exe).Hash)
+if (-not (App)) { Start-Process $installed }
+Check 'it opens after the update' (Until 60 { In-App '^Choose files' })
+App | ForEach-Object { $null = $_.CloseMainWindow() }
+Check 'closing the window closes the app' (Until 20 { -not (App) })
+
+$null = Until 20 { -not (Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object CommandLine -match 'Foliage') }
+Start-Process "$folder\unins000.exe" '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
+Check 'uninstalling removes everything' (Until 20 { -not (Test-Path $folder, $data, $icons[0], $icons[1] | Where-Object { $_ }) })
+Check 'but keeps your PDFs' (Test-Path $saved)

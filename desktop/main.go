@@ -1,160 +1,220 @@
 //go:build windows
 
-// Foliage.exe: shows Foliage.html in its own window, using the WebView2 engine
-// that comes with Windows. There is no server and nothing goes online.
+// Foliage.exe: shows Foliage.html in its own window, using the WebView2 engine that
+// comes with Windows. It only shows the page: it installs nothing, starts no other
+// programs itself, and answers every web request from the page with a refusal.
 package main
 
 import (
-	"bytes"
 	_ "embed"
-	"net/url"
+	"fmt"
+	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
-	"syscall"
-	"time"
+	"unsafe"
 
-	webview2 "github.com/jchv/go-webview2"
+	"github.com/wailsapp/go-webview2/pkg/edge"
+	"github.com/wailsapp/go-webview2/webviewloader"
 	"golang.org/x/sys/windows"
 )
 
 //go:embed Foliage.html
 var page []byte
 
-var user32 = windows.NewLazySystemDLL("user32.dll")
+// The page's address inside the window. It is answered from memory below, never from a network.
+const home = "https://foliage.localhost/"
+
+const (
+	wmDestroy       = 0x0002
+	wmMove          = 0x0003
+	wmSize          = 0x0005
+	wmSetFocus      = 0x0007
+	wmGetMinMaxInfo = 0x0024
+	wmDpiChanged    = 0x02E0
+
+	overlappedWindow = 0x00CF0000
+	swShow           = 5
+	swpNoZOrder      = 0x0004
+	swpNoActivate    = 0x0010
+)
+
+var (
+	user32   = windows.NewLazySystemDLL("user32.dll")
+	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
+	browser  *edge.Chromium
+)
+
+type (
+	point struct{ x, y int32 }
+	rect  struct{ left, top, right, bottom int32 }
+	msg   struct {
+		hwnd    uintptr
+		message uint32
+		wParam  uintptr
+		lParam  uintptr
+		time    uint32
+		pt      point
+	}
+	wndClassEx struct {
+		size, style                        uint32
+		wndProc                            uintptr
+		clsExtra, wndExtra                 int32
+		instance, icon, cursor, background uintptr
+		menuName, className                *uint16
+		iconSm                             uintptr
+	}
+	minMaxInfo struct{ reserved, maxSize, maxPosition, minTrack, maxTrack point }
+)
 
 func main() {
-	home := filepath.Join(os.Getenv("LOCALAPPDATA"), "Foliage")
-	file := filepath.Join(home, "Foliage.html")
-	if err := os.MkdirAll(home, 0o755); err != nil {
+	runtime.LockOSThread()
+	// Load Windows' own libraries only from its system folder, never from beside this program.
+	if err := windows.SetDefaultDllDirectories(windows.LOAD_LIBRARY_SEARCH_SYSTEM32); err != nil {
 		fatal(err)
 	}
-	if old, _ := os.ReadFile(file); !bytes.Equal(old, page) {
-		if err := os.WriteFile(file, page, 0o644); err != nil {
-			fatal(err)
-		}
+	if v, err := webviewloader.GetAvailableCoreWebView2BrowserVersionString(""); err != nil || v == "" {
+		fatal(fmt.Errorf("it needs Microsoft Edge WebView2, which is missing from this computer. Ask IT to install it"))
 	}
-
-	var setup sync.WaitGroup
-	setup.Add(1)
-	go func() { defer setup.Done(); install(home) }()
-	show(home, (&url.URL{Scheme: "file", Path: "/" + filepath.ToSlash(file)}).String())
-	setup.Wait() // don't quit halfway through adding the icon
-}
-
-func show(home, address string) {
-	runtime.LockOSThread()
-	width, height := windowSize()
-	w := webview2.NewWithOptions(webview2.WebViewOptions{
-		DataPath: filepath.Join(home, "Window"), AutoFocus: true,
-		WindowOptions: webview2.WindowOptions{Title: "Foliage", Width: width, Height: height, IconId: 1, Center: true},
-	})
-	if w == nil { // no WebView2 on this computer: use an Edge window, or any browser
-		for _, base := range []string{os.Getenv("ProgramFiles(x86)"), os.Getenv("ProgramFiles")} {
-			if exec.Command(filepath.Join(base, `Microsoft\Edge\Application\msedge.exe`), "--app="+address).Start() == nil {
-				return
-			}
-		}
-		if err := exec.Command("rundll32", "url.dll,FileProtocolHandler", address).Start(); err != nil {
-			fatal(err)
-		}
-		return
-	}
-	defer w.Destroy()
-	w.SetSize(420, 480, webview2.HintMin)
-	w.Navigate(address)
-	w.Run()
-}
-
-// windowSize is 900x900 at the display's scaling, or less on a small screen.
-func windowSize() (w, h uint) {
-	dpi, _, _ := user32.NewProc("GetDpiForSystem").Call()
-	screenW, _, _ := user32.NewProc("GetSystemMetrics").Call(0)
-	screenH, _, _ := user32.NewProc("GetSystemMetrics").Call(1)
-	if dpi == 0 || screenW == 0 || screenH == 0 {
-		return 900, 700
-	}
-	return uint(min(900*dpi/96, screenW*94/100)), uint(min(900*dpi/96, screenH*86/100))
-}
-
-// install copies the program to a permanent home and adds desktop and Start menu
-// icons, once. Opening a newer Foliage.exe later updates the installed copy.
-func install(home string) {
-	exe, err := os.Executable()
-	if err != nil || os.Getenv("FOLIAGE_NO_INSTALL") != "" {
-		return
-	}
-	target := filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "Foliage", "Foliage.exe")
-	if !strings.EqualFold(target, exe) {
-		err := copyProgram(exe, target)
-		for try := 0; err != nil && try < 20; try++ { // a virus scan can hold the file for a moment
-			time.Sleep(500 * time.Millisecond)
-			err = copyProgram(exe, target)
-		}
-		if err != nil {
-			os.WriteFile(filepath.Join(home, "setup-problem.txt"), []byte(err.Error()), 0o644)
-			if _, err := os.Stat(target); err != nil {
-				return // nothing installed, so there is nothing for an icon to open
-			}
-		}
-	}
-	done := filepath.Join(home, "icon-added")
-	if _, err := os.Stat(done); err == nil {
-		return // don't bring back an icon the user deleted
-	}
-	const script = `$ErrorActionPreference='Stop'
-$sh = New-Object -ComObject WScript.Shell
-foreach ($place in 'Desktop','Programs') {
-  $s = $sh.CreateShortcut((Join-Path $sh.SpecialFolders.Item($place) 'Foliage.lnk'))
-  $s.TargetPath = $env:FOLIAGE_TARGET
-  $s.Arguments = ''
-  $s.WorkingDirectory = Split-Path -Parent $env:FOLIAGE_TARGET
-  $s.IconLocation = $env:FOLIAGE_TARGET + ',0'
-  $s.Description = 'Combine PDFs and images'
-  $s.Save()
-}`
-	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", script)
-	cmd.Env = append(os.Environ(), "FOLIAGE_TARGET="+target)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	if cmd.Run() == nil {
-		os.WriteFile(done, nil, 0o644)
-	}
-}
-
-func copyProgram(from, to string) error {
-	mine, err := os.ReadFile(from)
+	data, err := os.UserCacheDir() // %LOCALAPPDATA%
 	if err != nil {
-		return err
+		fatal(err)
 	}
-	if theirs, _ := os.ReadFile(to); bytes.Equal(mine, theirs) {
-		return nil
+
+	hwnd := newWindow()
+	browser = edge.NewChromium()
+	browser.SetErrorCallback(fatal)
+	browser.DataPath = filepath.Join(data, "Foliage", "Window")
+	browser.SetGlobalPermission(edge.CoreWebView2PermissionStateDeny) // camera, location and so on
+	browser.WebResourceRequestedCallback = respond
+	browser.Embed(hwnd)
+	settings, err := browser.GetSettings()
+	if err != nil {
+		fatal(err)
 	}
-	if err = os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
-		return err
-	}
-	if err = os.WriteFile(to+".new", mine, 0o755); err != nil {
-		return err
-	}
-	// Windows won't overwrite a program that is open, but it can be renamed.
-	os.Remove(to + ".old")
-	moved := os.Rename(to, to+".old") == nil
-	if err = os.Rename(to+".new", to); err != nil {
-		if moved {
-			os.Rename(to+".old", to)
+	for _, turnOff := range []func(bool) error{
+		settings.PutAreDevToolsEnabled, settings.PutAreHostObjectsAllowed, settings.PutIsWebMessageEnabled, settings.PutIsStatusBarEnabled,
+	} {
+		if err := turnOff(false); err != nil {
+			fatal(err)
 		}
-		return err
 	}
-	os.Remove(to + ".old")
-	windows.NewLazySystemDLL("shell32.dll").NewProc("SHChangeNotify").Call(0x08000000, 0, 0, 0) // redraw icons
-	return nil
+	browser.AddWebResourceRequestedFilter("*", edge.COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)
+	fit(hwnd)
+	browser.Navigate(home)
+	call("ShowWindow", hwnd, swShow)
+	browser.Focus()
+
+	var m msg
+	for int32(call("GetMessageW", uintptr(unsafe.Pointer(&m)), 0, 0, 0)) > 0 {
+		call("TranslateMessage", uintptr(unsafe.Pointer(&m)))
+		call("DispatchMessageW", uintptr(unsafe.Pointer(&m)))
+	}
+}
+
+// respond gives the page for its own address and refuses everything else.
+func respond(request *edge.ICoreWebView2WebResourceRequest, args *edge.ICoreWebView2WebResourceRequestedEventArgs) {
+	address, err := request.GetUri()
+	if err == nil && (strings.HasPrefix(address, "blob:") || strings.HasPrefix(address, "data:")) {
+		return // made by the page itself, such as the finished PDF
+	}
+	status, reason, headers := 403, "Forbidden", ""
+	if err == nil && address == home {
+		status, reason = 200, "OK"
+		headers = "Content-Type: text/html; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nCache-Control: no-store"
+	}
+	response, err := browser.Environment().CreateWebResourceResponse(nil, status, reason, headers)
+	if err != nil {
+		fatal(err)
+	}
+	defer response.Release()
+	if status == 200 {
+		if err := response.PutByteContent(page); err != nil {
+			fatal(err)
+		}
+	}
+	if err := args.PutResponse(response); err != nil {
+		fatal(err)
+	}
+}
+
+func newWindow() uintptr {
+	instance, _, _ := kernel32.NewProc("GetModuleHandleW").Call(0)
+	icon := call("LoadIconW", instance, 1)
+	class := wndClassEx{wndProc: windows.NewCallback(onMessage), instance: instance, icon: icon, iconSm: icon,
+		cursor: call("LoadCursorW", 0, 32512), className: utf16("Foliage")}
+	class.size = uint32(unsafe.Sizeof(class))
+	call("RegisterClassExW", uintptr(unsafe.Pointer(&class)))
+
+	// 900x900 at the display's scaling, or less on a small screen, in the middle.
+	dpi, screenW, screenH := call("GetDpiForSystem"), call("GetSystemMetrics", 0), call("GetSystemMetrics", 1)
+	w, h := min(900*dpi/96, screenW*94/100), min(900*dpi/96, screenH*86/100)
+	hwnd := call("CreateWindowExW", 0, uintptr(unsafe.Pointer(class.className)), uintptr(unsafe.Pointer(utf16("Foliage"))),
+		overlappedWindow, (screenW-w)/2, (screenH-h)/2, w, h, 0, 0, instance, 0)
+	if hwnd == 0 {
+		fatal(fmt.Errorf("Windows couldn't open a window"))
+	}
+	return hwnd
+}
+
+func onMessage(hwnd, message, wParam uintptr, lParam unsafe.Pointer) uintptr {
+	ready := browser != nil && browser.GetController() != nil
+	switch message {
+	case wmSize:
+		if ready {
+			browser.Resize()
+		}
+	case wmMove:
+		if ready {
+			browser.NotifyParentWindowPositionChanged()
+		}
+	case wmSetFocus:
+		if ready {
+			browser.Focus()
+		}
+	case wmGetMinMaxInfo:
+		dpi := int32(call("GetDpiForWindow", hwnd))
+		if dpi == 0 {
+			dpi = 96
+		}
+		(*minMaxInfo)(lParam).minTrack = point{420 * dpi / 96, 480 * dpi / 96}
+		return 0
+	case wmDpiChanged: // moved to a screen with different scaling
+		r := (*rect)(lParam)
+		call("SetWindowPos", hwnd, 0, uintptr(r.left), uintptr(r.top), uintptr(r.right-r.left), uintptr(r.bottom-r.top), swpNoZOrder|swpNoActivate)
+		if ready {
+			fit(hwnd)
+		}
+		return 0
+	case wmDestroy:
+		call("PostQuitMessage", 0)
+		return 0
+	}
+	return call("DefWindowProcW", hwnd, message, wParam, uintptr(lParam))
+}
+
+// fit matches the page to the window's size and the screen's scaling.
+func fit(hwnd uintptr) {
+	if c := browser.GetController().GetICoreWebView2Controller3(); c != nil {
+		// Called directly because the library's own method passes the number wrongly.
+		scale := float64(call("GetDpiForWindow", hwnd)) / 96
+		c.Vtbl.PutRasterizationScale.Call(uintptr(unsafe.Pointer(c)), uintptr(math.Float64bits(scale)))
+	}
+	browser.Resize()
+}
+
+func call(name string, args ...uintptr) uintptr {
+	r, _, _ := user32.NewProc(name).Call(args...)
+	return r
+}
+
+func utf16(s string) *uint16 {
+	p, _ := windows.UTF16PtrFromString(s)
+	return p
 }
 
 func fatal(err error) {
-	text, _ := windows.UTF16PtrFromString("Foliage can't start: " + err.Error())
-	title, _ := windows.UTF16PtrFromString("Foliage")
-	windows.MessageBox(0, text, title, windows.MB_ICONERROR)
+	windows.MessageBox(0, utf16("Foliage can't start: "+err.Error()), utf16("Foliage"), windows.MB_ICONERROR)
 	os.Exit(1)
 }

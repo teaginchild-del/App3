@@ -5,4 +5,4 @@ cd "$(dirname "$0")"
 node build.mjs
 cp dist/Foliage.html desktop/
 cd desktop
-CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-H windowsgui -s -w" -o ../dist/Foliage.exe .
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-H windowsgui" -o ../dist/Foliage.exe .
