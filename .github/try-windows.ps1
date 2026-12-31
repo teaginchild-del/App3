@@ -66,12 +66,12 @@ Check 'other programs cannot take control of it' (-not (Get-NetTCPConnection -Lo
 Check 'it starts no scripts' (-not (Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -in (App).Id -and $_.Name -ne 'msedgewebview2.exe' }))
 
 Press $choose
-$dialog = Until 20 { Find $AE::RootElement $AE::ClassNameProperty '#32770' }
-Check 'the file picker opens' $dialog
+function Picker { Find $AE::RootElement $AE::ClassNameProperty '#32770' } # looked up afresh, as it is still being built at first
+Check 'the file picker opens' (Until 20 { Picker })
 # 1148 is the name box and 1 is the Open button; both appear a moment after the picker does.
 function Control($id, $class) {
-  Until 20 { $dialog.FindAll('Descendants', [Windows.Automation.PropertyCondition]::new($AE::AutomationIdProperty, $id)) |
-    Where-Object { $_.Current.ClassName -eq $class -and $_.Current.NativeWindowHandle } | Select-Object -First 1 }
+  Until 20 { $p = Picker; if ($p) { $p.FindAll('Descendants', [Windows.Automation.PropertyCondition]::new($AE::AutomationIdProperty, $id)) |
+    Where-Object { $_.Current.ClassName -eq $class -and $_.Current.NativeWindowHandle } | Select-Object -First 1 } }
 }
 $name = Control '1148' 'Edit'
 $open = Control '1' 'Button'
