@@ -91,7 +91,23 @@ func main() {
 		log.Printf("messages %v\n%s", counts, b[:runtime.Stack(b, true)])
 	}()
 	hwnd := newWindow()
-	browser = edge.NewChromium()
+	if off("before") {
+		call("ShowWindow", hwnd, swShow)
+	}
+	switch os.Getenv("OFF") {
+	case "plain":
+		page = []byte("<!doctype html><title>x</title><h1>Choose files plain</h1>")
+	case "nocsp":
+		i := strings.Index(string(page), "<meta http-equiv")
+		j := strings.Index(string(page), "<title>")
+		page = append(append([]byte{}, page[:i]...), page[j:]...)
+	}
+	b := edge.NewChromium()
+	b.ProcessFailedCallback = func(_ *edge.ICoreWebView2, a *edge.ICoreWebView2ProcessFailedEventArgs) {
+		k, e := a.GetProcessFailedKind()
+		log.Print("PROCESS FAILED ", k, e)
+	}
+	browser = b
 	browser.SetErrorCallback(fatal)
 	browser.DataPath = filepath.Join(data, "Foliage", "Window")
 	browser.SetGlobalPermission(edge.CoreWebView2PermissionStateDeny) // camera, location and so on

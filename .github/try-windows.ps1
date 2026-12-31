@@ -31,11 +31,12 @@ function Install($file) {
   Check "setup finishes ($($p.ExitCode))" ($p.ExitCode -eq 0)
 }
 New-Item -ItemType Directory test-output, samples -Force | Out-Null
-foreach ($off in 'none', 'focus', 'move') {
+foreach ($off in 'none', 'show', 'before', 'plain', 'nocsp') {
   $env:OFF = $off
   Start-Process "$PWD\dist\Foliage.exe" -RedirectStandardError "$off.txt"
   $ok = Until 12 { In-App '^Choose files' }
   "=== $off : works=$([bool]$ok)"; Get-Content "$off.txt"; Shot $off
   $w = Window; if ($w) { $AE::FromHandle($w.MainWindowHandle).FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | Select-Object -First 12 | ForEach-Object { "   $($_.Current.ClassName) | $($_.Current.Name) | $($_.Current.BoundingRectangle)" } }
+  Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | ForEach-Object { '   engine ' + [regex]::Match($_.CommandLine, '--type=\S+').Value + ' ' + $_.ProcessId }
   App | Stop-Process -Force; Start-Sleep 2
 }
